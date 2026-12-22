@@ -1,0 +1,29 @@
+import { createContext, useContext, useState } from 'react';
+export async function api(method, url, body, raw) {
+  const r = await fetch('/api' + url, { method, headers: { 'X-App': 'asset-request', 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw || (body ? JSON.stringify(body) : undefined) });
+  const j = await r.json().catch(() => ({ error: 'ติดต่อเซิร์ฟเวอร์ไม่ได้' }));
+  if (!r.ok) { const e = new Error(j.error || 'ระบบขัดข้อง'); e.status = r.status; throw e; }
+  return j;
+}
+export const Ctx = createContext(null);
+export const useApp = () => useContext(Ctx);
+export const baht = (n) => Number(n || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 });
+export const thDate = (s) => s ? new Date(s.length === 10 ? s + 'T00:00' : s).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
+export const thTime = (s) => new Date(s).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+export const STATUS = {
+  draft: ['ฉบับร่าง', 'gray'], returned: ['ส่งกลับแก้ไข', 'red'], wg: ['รอคณะทำงาน', 'amber'], queue: ['รอเข้าวาระ', 'amber'], agenda: ['อยู่ในวาระประชุม', 'blue'],
+  amend: ['รอแก้ไขตามมติ', 'red'], sign: ['รอ CIO/ประธานลงนาม', 'amber'], forward: ['รอคณะกรรมการระดับถัดไป', 'amber'], rejected: ['ไม่เห็นชอบ', 'red'],
+  procure: ['รอจัดหา / ตรวจรับ', 'blue'], received: ['ตรวจรับแล้ว รอติดตั้ง', 'blue'], installed: ['ติดตั้งแล้ว รอรายงานผล', 'blue'], done: ['เสร็จสิ้น', 'green'] };
+export const LEVEL = { none: 'ไม่ต้องเข้ากรรมการ', hospital: 'กรรมการ รพ. พิจารณาได้', province: 'เกินอำนาจ รพ. ต้องเสนอ สสจ.', region: 'เกินอำนาจ รพ. ต้องเสนอเขตสุขภาพ', ministry: 'เกินอำนาจ รพ. ต้องเสนอกระทรวง สธ.', mdes: 'เกิน 200 ล้าน ต้องเสนอกระทรวงดิจิทัลฯ' };
+export const MATCH = { match: ['ตรงเกณฑ์', 'green'], nomatch: ['ไม่ตรงเกณฑ์', 'red'], none: ['ไม่มีในเกณฑ์', 'amber'], na: ['-', ''] };
+export const RESOL = { approve: 'เห็นชอบในหลักการ', revise: 'เห็นชอบในหลักการและขอให้แก้ไข', reject: 'ไม่เห็นชอบในหลักการ' };
+export const ACQ = { new: 'จัดหาใหม่ (ไม่เคยมี)', expand: 'จัดหาใหม่ (เพิ่ม/ขยาย)', replace: 'ทดแทนของเดิม' };
+export const FILEKIND = { letter: 'หนังสือภายใน', quote: 'ใบเสนอราคา / ราคาอ้างอิง', other: 'เอกสารอื่น', signed: 'แบบรายงานที่ลงนามแล้ว' };
+export const ROLE = { head: 'หัวหน้างาน (ผู้ขอ)', wg: 'คณะทำงาน', secretary: 'เลขานุการ', committee: 'กรรมการ', admin: 'ผู้ดูแลระบบ' };
+export const Tag = ({ v }) => v?.[1] ? <span className={'tag ' + v[1]}>{v[0]}</span> : <span>{v?.[0]}</span>;
+export const Field = ({ label, children, wide }) => <label className={'field' + (wide ? ' wide' : '')}><span>{label}</span>{children}</label>;
+export function useAct() {
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const act = async (fn) => { setErr(''); setBusy(true); try { return await fn(); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  return { err, setErr, busy, act, Err: err ? <div className="err" role="alert">{err}</div> : null };
+}

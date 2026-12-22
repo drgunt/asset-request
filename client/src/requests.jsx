@@ -1,0 +1,87 @@
+import { useEffect, useRef, useState } from 'react';
+import { api, useApp, useAct, baht, thDate, thTime, STATUS, LEVEL, MATCH, RESOL, ACQ, FILEKIND, Tag, Field } from './lib.jsx';
+
+export function RequestList() {
+  const { user, has, go } = useApp(), [rows, setRows] = useState(null), [f, setF] = useState('todo'), [q, setQ] = useState(''), { act, Err } = useAct();
+  useEffect(() => { act(async () => setRows(await api('GET', '/requests'))); }, []);
+  const todo = (r) => (r.requester_id === user.id && ['draft', 'returned', 'amend'].includes(r.status)) || (has('wg') && r.status === 'wg' && !r.voted)
+    || (has('secretary') && ['queue', 'sign', 'forward', 'procure', 'received', 'installed'].includes(r.status));
+  const tabs = [['todo', 'รอฉันดำเนินการ', todo], ['open', 'กำลังดำเนินการ', (r) => !['done', 'rejected', 'draft'].includes(r.status)], ['all', 'ทั้งหมด', () => true]];
+  const list = (rows || []).filter(tabs.find((t) => t[0] === f)[2]).filter((r) => (r.req_no + r.doc_no + r.title + r.dept + r.itemNames.join()).toLowerCase().includes(q.toLowerCase()));
+  return <><div className="head"><h1>คำขอ</h1>{has('head') && <button className="primary" onClick={() => go('new')}>สร้างคำขอ</button>}</div>
+    <div className="bar"><div className="tabs">{tabs.map(([k, l, t]) => <button key={k} aria-pressed={f === k} onClick={() => setF(k)}>{l} {rows ? rows.filter(t).length : ''}</button>)}</div>
+      <input type="search" aria-label="ค้นหา" placeholder="ค้นหาเลขหนังสือ เรื่อง หน่วยงาน" value={q} onChange={(e) => setQ(e.target.value)} /></div>{Err}
+    {rows && !list.length ? <p className="empty">{f === 'todo' ? 'ไม่มีคำขอที่รอคุณดำเนินการ' : 'ไม่พบคำขอ'}</p> :
+      <div className="scroll"><table className="click"><thead><tr><th>เลขที่หนังสือ / คำขอ</th><th>เรื่อง</th><th>หน่วยงาน</th><th className="num">วงเงิน (บาท)</th><th>สถานะ</th></tr></thead>
+        <tbody>{list.map((r) => <tr key={r.id} onClick={() => go('r/' + r.id)}><td><a href={'#/r/' + r.id}>{r.doc_no || 'ยังไม่มีเลขหนังสือ'}</a><small>{r.req_no}</small></td>
+          <td>{r.title || '(ยังไม่ได้ใส่เรื่อง)'}<small>{r.itemNames.length} รายการ</small></td><td>{r.dept}</td><td className="num">{baht(r.total)}</td>
+          <td><Tag v={STATUS[r.status]} />{r.status === 'wg' && <small>เห็นชอบแล้ว {r.vote_count}/3</small>}{r.status === 'agenda' && <small>ครั้งที่ {r.m_no}/{r.m_fy} วันที่ {thDate(r.m_date)}</small>}
+            {r.daysLeft !== null && r.daysLeft <= 14 && <small className="warn">{r.daysLeft < 0 ? `เกินกำหนด ${-r.daysLeft} วัน` : `เหลือ ${r.daysLeft} วัน จาก 60 วัน`}</small>}</td></tr>)}</tbody></table></div>}</>;
+}
+
+const blank = () => ({ key: Math.random(), category: 'hw', std_id: '', name: '', spec: '', spec_level: 'equal', qty: 1, unit: 'เครื่อง', price: '', acquire: 'new', old_asset_no: '', old_year: '', reason: '' });
+export function RequestForm({ id }) {
+  const { ref, go } = useApp(), { act, busy, Err, setErr } = useAct(), [r, setR] = useState(id ? null : { items: [blank()], files: [] }), rid = useRef(id);
+  useEffect(() => { if (id) act(async () => { const x = await api('GET', '/requests/' + id); if (!x.canEdit) return go('r/' + id); setR({ ...x, items: x.items.map((i) => ({ ...i, key: i.id, std_id: i.std_id || '', old_year: i.old_year || '' })) }); }); }, [id]);
+  if (!r) return Err;
+  const set = (k) => (e) => setR({ ...r, [k]: e.target.value });
+  const setI = (n, p) => setR((o) => ({ ...o, items: o.items.map((x, j) => j === n ? { ...x, ...p } : x) }));
+  const save = async () => { const x = await api(rid.current ? 'PUT' : 'POST', '/requests' + (rid.current ? '/' + rid.current : ''), { ...r, items: r.items.map((i) => ({ ...i, qty: Number(i.qty), price: Number(i.price) })) }); rid.current = x.id; setR((o) => ({ ...o, files: x.files })); return x; };
+  const upload = (kind) => (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) act(async () => { await save(); const x = await api('POST', `/requests/${rid.current}/files?kind=${kind}&name=${encodeURIComponent(f.name)}`, null, f); setR((o) => ({ ...o, files: x.files })); }); };
+  const input = (k, l, p = {}) => <Field label={l} wide={p.wide}>{p.area ? <textarea rows={3} value={r[k] || ''} onChange={set(k)} /> : <input {...p.i} value={r[k] || ''} onChange={set(k)} />}</Field>;
+  return <><div className="head"><h1>{id ? 'แก้ไขคำขอ' : 'สร้างคำขอ'}</h1></div>
+    <section className="card"><h2>หนังสือภายใน</h2><div className="grid">
+      {input('doc_no', 'เลขที่หนังสือภายใน')}{input('doc_date', 'วันที่หนังสือ', { i: { type: 'date' } })}{input('title', 'เรื่อง', { wide: true })}{input('reason', 'เหตุผลความจำเป็น', { wide: true, area: true })}
+      {input('location', 'สถานที่ติดตั้ง (อาคาร ชั้น ห้อง)')}{input('phone', 'เบอร์ติดต่อ')}
+      <Field label="แหล่งเงิน"><select value={r.budget || ''} onChange={set('budget')}><option value="">เลือก</option>{['งบประมาณประจำปี', 'เงินเหลือจ่าย', 'เงินบำรุง', 'เงินนอกงบประมาณอื่น', 'คำของบประมาณประจำปี (ขาขึ้น)', 'ไม่ใช้งบประมาณ'].map((x) => <option key={x}>{x}</option>)}</select></Field></div></section>
+    <h2>รายการที่ขอ</h2>
+    {r.items.map((i, n) => { const c = ref.categories[i.category], s = ref.standards.find((x) => x.id === Number(i.std_id)), off = c.std && i.price !== '' && (!s || Number(i.price) > s.price || i.spec_level === 'lower');
+      const young = i.acquire === 'replace' && i.old_year > 2500 && new Date().getFullYear() + 543 - i.old_year < ref.limits.replaceYears;
+      return <section className="card" key={i.key}><div className="head"><h3>รายการที่ {n + 1}</h3>{r.items.length > 1 && <button onClick={() => setR({ ...r, items: r.items.filter((_, j) => j !== n) })}>ลบรายการ</button>}</div><div className="grid">
+        <Field label="ประเภท"><select value={i.category} onChange={(e) => setI(n, { category: e.target.value, std_id: '', acquire: ref.categories[e.target.value].std ? i.acquire : 'new' })}>{Object.entries(ref.categories).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></Field>
+        {c.std && <Field label="เทียบเกณฑ์ราคากลาง ต.ค. 2569"><select value={i.std_id} onChange={(e) => { const t = ref.standards.find((x) => x.id === Number(e.target.value)); setI(n, t ? { std_id: t.id, name: t.name, price: t.price, spec: t.spec } : { std_id: '' }); }}><option value="">ไม่มีในเกณฑ์</option>{ref.standards.map((x) => <option key={x.id} value={x.id}>{x.id}. {x.name} ({baht(x.price)} {x.unit})</option>)}</select></Field>}
+        <Field label="ชื่อรายการ" wide><input value={i.name} onChange={(e) => setI(n, { name: e.target.value })} /></Field>
+        <Field label="จำนวน"><input type="number" min="1" value={i.qty} onChange={(e) => setI(n, { qty: e.target.value })} /></Field><Field label="หน่วยนับ"><input value={i.unit} onChange={(e) => setI(n, { unit: e.target.value })} /></Field>
+        <Field label="ราคาต่อหน่วย (บาท)"><input type="number" min="0" step="any" value={i.price} onChange={(e) => setI(n, { price: e.target.value })} /></Field>
+        {c.std && <><Field label="คุณลักษณะเทียบเกณฑ์"><select value={i.spec_level} onChange={(e) => setI(n, { spec_level: e.target.value })}><option value="equal">เทียบเท่าเกณฑ์</option><option value="higher">สูงกว่าเกณฑ์</option><option value="lower">ต่ำกว่าเกณฑ์</option></select></Field>
+          <Field label="การจัดหา"><select value={i.acquire} onChange={(e) => setI(n, { acquire: e.target.value })}>{Object.entries(ACQ).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field></>}
+        {i.acquire === 'replace' && <><Field label="เลขครุภัณฑ์เดิม"><input value={i.old_asset_no} onChange={(e) => setI(n, { old_asset_no: e.target.value })} /></Field><Field label="เริ่มใช้เมื่อปี พ.ศ."><input type="number" value={i.old_year} onChange={(e) => setI(n, { old_year: e.target.value })} /></Field></>}
+        <Field label="รายละเอียด / คุณลักษณะ" wide><textarea rows={3} value={i.spec} onChange={(e) => setI(n, { spec: e.target.value })} /></Field>
+        {(off || young || i.reason) && <Field wide label={young ? 'เหตุผลความจำเป็น (เครื่องเดิมใช้มาไม่ถึง 7 ปี)' : 'เหตุผลความจำเป็น (ไม่ตรงเกณฑ์ราคากลาง ต้องแนบราคาอ้างอิงด้วย)'}><textarea rows={2} value={i.reason} onChange={(e) => setI(n, { reason: e.target.value })} /></Field>}</div>
+        <p className="muted">{c.need === undefined ? 'เข้ากรรมการเมื่อราคาต่อหน่วยหรือทั้งโครงการเกิน 20,000 บาท' : (c.need ? 'ต้องเข้ากรรมการ: ' : 'ไม่ต้องเข้ากรรมการ: ') + c.why} · รวม {baht(i.qty * i.price)} บาท</p></section>; })}
+    <button onClick={() => setR({ ...r, items: [...r.items, blank()] })}>เพิ่มรายการ</button>
+    <section className="card"><h2>เอกสารแนบ</h2><div className="ups">{['letter', 'quote', 'other'].map((k) => <label className="btn" key={k}>แนบ{FILEKIND[k]}<input type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx" disabled={busy} onChange={upload(k)} /></label>)}</div>
+      <Files files={r.files} onDel={(f) => act(async () => { const x = await api('DELETE', `/requests/${rid.current}/files/${f.id}`); setR((o) => ({ ...o, files: x.files })); })} /></section>
+    {Err}<div className="actions"><b>รวม {baht(r.items.reduce((s, i) => s + i.qty * i.price, 0))} บาท</b><button disabled={busy} onClick={() => act(async () => { const x = await save(); go('r/' + x.id); })}>บันทึกร่าง</button>
+      <button className="primary" disabled={busy} onClick={() => act(async () => { setErr(''); await save(); await api('POST', `/requests/${rid.current}/submit`); go('r/' + rid.current); })}>ส่งให้คณะทำงาน</button></div></>;
+}
+const Files = ({ files, onDel }) => files.length ? <ul className="files">{files.map((f) => <li key={f.id}><a href={'/api/files/' + f.id} target="_blank" rel="noreferrer">{f.name}</a><small>{FILEKIND[f.kind]}</small>{onDel && <button onClick={() => onDel(f)}>ลบ</button>}</li>)}</ul> : <p className="muted">ยังไม่มีไฟล์แนบ</p>;
+
+export function RequestView({ id }) {
+  const { user, has, go } = useApp(), [r, setR] = useState(null), [c, setC] = useState(''), [d, setD] = useState(''), { act, busy, Err } = useAct();
+  useEffect(() => { act(async () => setR(await api('GET', '/requests/' + id))); }, [id]);
+  if (!r) return Err;
+  const post = (u, b) => act(async () => { setR(await api('POST', `/requests/${id}/${u}`, b)); setC(''); });
+  const voted = r.votes.some((v) => v.user_id === user.id), sec = has('secretary');
+  const comment = (l) => <Field label={l} wide><textarea rows={2} value={c} onChange={(e) => setC(e.target.value)} /></Field>;
+  let box = null;
+  if (r.canEdit) box = <><h2>{r.status === 'returned' ? 'คณะทำงานขอให้แก้ไข' : 'ฉบับร่าง'}</h2>{r.status === 'returned' && <p>{r.logs.find((l) => l.action === 'คณะทำงานส่งกลับแก้ไข')?.note}</p>}<div className="btns"><button className="primary" onClick={() => go(`r/${id}/edit`)}>แก้ไขและส่ง</button>{r.status === 'draft' && <button disabled={busy} onClick={() => confirm('ลบฉบับร่างนี้ใช่หรือไม่ ลบแล้วกู้คืนไม่ได้') && act(async () => { await api('DELETE', '/requests/' + id); go(''); })}>ลบร่าง</button>}</div></>;
+  else if (r.status === 'wg' && has('wg')) box = voted ? <p>คุณเห็นชอบแล้ว รอคณะทำงานท่านอื่น ({r.votes.length}/3)</p> : <><h2>ความเห็นคณะทำงาน</h2>{comment('ความเห็น (ต้องใส่เมื่อส่งกลับ)')}<div className="btns"><button className="primary" disabled={busy} onClick={() => post('review', { comment: c })}>เห็นชอบ</button><button disabled={busy} onClick={() => post('review', { decision: 'return', comment: c })}>ส่งกลับแก้ไข</button></div></>;
+  else if (r.status === 'queue' && sec) box = <><h2>รอเข้าวาระประชุม</h2><a className="btn" href="#/meetings">เลือกการประชุมเพื่อบรรจุวาระ</a></>;
+  else if (r.status === 'amend' && r.requester_id === user.id) box = <><h2>แก้ไขตามมติที่ประชุม</h2>{comment('แก้ไขอะไรแล้วบ้าง')}<button className="primary" disabled={busy} onClick={() => post('amend', { comment: c })}>ยืนยันว่าแก้ไขแล้ว</button></>;
+  else if (r.status === 'sign' && sec) { const ok = r.files.some((f) => f.kind === 'signed'); box = <><h2>รอ CIO หรือประธานลงนาม</h2><p>พิมพ์แบบสรุป เสนอลงนาม แล้วสแกนแนบกลับ</p><div className="btns"><label className="btn">แนบเอกสารที่ลงนามแล้ว<input type="file" hidden accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => { const f = e.target.files[0]; if (f) act(async () => setR(await api('POST', `/requests/${id}/files?kind=signed&name=${encodeURIComponent(f.name)}`, null, f))); }} /></label><button className="primary" disabled={busy || !ok} onClick={() => post('advance', {})}>{r.level === 'hospital' ? 'ส่งพัสดุ' : 'เสนอคณะกรรมการระดับถัดไป'}</button></div></>; }
+  else if (r.status === 'forward' && sec) box = <><h2>{LEVEL[r.level]}</h2>{comment('เลขที่หนังสือหรือมติของระดับถัดไป')}<button className="primary" disabled={busy} onClick={() => post('advance', { note: c })}>บันทึกว่าเห็นชอบแล้ว ส่งพัสดุ</button></>;
+  else if (r.status === 'procure' && sec) box = <><h2>บันทึกการตรวจรับ</h2><Field label="วันที่ตรวจรับ"><input type="date" value={d} onChange={(e) => setD(e.target.value)} /></Field><button className="primary" disabled={busy} onClick={() => post('advance', { date: d })}>ตรวจรับแล้ว</button></>;
+  else if (['received', 'installed'].includes(r.status) && sec) box = <><h2>{r.status === 'received' ? 'บันทึกการติดตั้ง' : 'รายงานผลให้กระทรวง'}</h2>{comment('หมายเหตุ')}<button className="primary" disabled={busy} onClick={() => post('advance', { note: c })}>{r.status === 'received' ? 'ติดตั้งแล้ว' : 'รายงานผลแล้ว'}</button></>;
+  const rep = r.received_on && ['received', 'installed'].includes(r.status) && new Date(new Date(r.received_on).getTime() + 30 * 864e5).toISOString();
+  return <><div className="head"><div><h1>{r.title || 'คำขอ'}</h1><p className="muted">{r.req_no} · {r.dept} · {r.requester}</p></div><div className="btns noprint"><Tag v={STATUS[r.status]} /><button onClick={() => print()}>พิมพ์แบบสรุป</button></div></div>{Err}
+    {box && <section className="card do noprint">{box}</section>}
+    <section className="card"><dl><dt>เลขที่หนังสือ</dt><dd>{r.doc_no || '-'} ลงวันที่ {thDate(r.doc_date)}</dd><dt>เหตุผลความจำเป็น</dt><dd>{r.reason || '-'}</dd><dt>สถานที่ติดตั้ง</dt><dd>{r.location || '-'}</dd><dt>แหล่งเงิน</dt><dd>{r.budget || '-'}</dd><dt>เบอร์ติดต่อ</dt><dd>{r.phone || '-'}</dd>
+      <dt>เส้นทาง</dt><dd>{LEVEL[r.level]}</dd>{r.meeting && <><dt>การประชุม</dt><dd>ครั้งที่ {r.meeting.no}/{r.meeting.fy} วันที่ {thDate(r.meeting.date)}</dd></>}{r.daysLeft !== null && <><dt>กำหนดพิจารณา</dt><dd>เหลือ {r.daysLeft} วัน จาก 60 วัน</dd></>}{rep && <><dt>ต้องรายงานผลภายใน</dt><dd>{thDate(rep)}</dd></>}</dl></section>
+    <h2>รายการ</h2><div className="scroll"><table><thead><tr><th>รายการ</th><th className="num">จำนวน</th><th className="num">ราคาต่อหน่วย</th><th className="num">รวม</th><th>เทียบเกณฑ์</th><th>กรรมการ</th><th>มติ</th></tr></thead><tbody>
+      {r.items.map((i) => <tr key={i.id}><td>{i.name}<small>{ACQ[i.acquire]}{i.old_asset_no && ` · เดิม ${i.old_asset_no} (พ.ศ. ${i.old_year})`}</small>{i.reason && <small>เหตุผล: {i.reason}</small>}{i.spec && <details className="noprint"><summary>คุณลักษณะ</summary><pre>{i.spec}</pre></details>}</td><td className="num">{i.qty} {i.unit}</td><td className="num">{baht(i.price)}</td><td className="num">{baht(i.amount)}</td><td><Tag v={MATCH[i.match]} /></td>
+        <td>{i.need ? 'ต้องเข้า' : 'ไม่ต้องเข้า'}<small>{i.why}</small>{i.adjustable && r.status === 'wg' && has('wg') && <button className="noprint" disabled={busy} onClick={() => post('need', { item_id: i.id, need: !i.need })}>{i.need ? 'เปลี่ยนเป็นไม่ต้องเข้า' : 'เปลี่ยนเป็นต้องเข้า'}</button>}</td>
+        <td>{r.meeting?.status === 'closed' && i.resolution ? RESOL[i.resolution] : '-'}{r.meeting?.status === 'closed' && i.resolution_note && <small>{i.resolution_note}</small>}</td></tr>)}</tbody><tfoot><tr><td colSpan={3}>รวมทั้งสิ้น</td><td className="num">{baht(r.total)}</td><td colSpan={3}>{r.nonStdTotal > 0 && `ไม่ตรงเกณฑ์รวม ${baht(r.nonStdTotal)} บาท`}</td></tr></tfoot></table></div>
+    <div className="sign printonly">{['ผู้รายงาน', 'ผู้เสนอโครงการ', 'ผู้เห็นชอบในหลักการ (CIO หรือประธานกรรมการ)'].map((x) => <div key={x}>ลงชื่อ ........................................<br />(........................................)<br />{x}<br />วันที่ ....................</div>)}</div>
+    <div className="two noprint"><section className="card"><h2>เอกสารแนบ</h2><Files files={r.files} /></section><section className="card"><h2>ประวัติ</h2><ol className="log">{r.logs.map((l) => <li key={l.id}><b>{l.action}</b> {l.note}<small>{l.name} · {thTime(l.at)}</small></li>)}</ol></section></div></>;
+}
