@@ -70,7 +70,7 @@ function itemsOf(id) {
   return { items, level: e.level, total: sum(() => true), systemTotal: sum((i) => i.need), nonStdTotal: LIMITS.useStandard ? sum((i) => i.need && i.match !== 'match') : 0 };
 }
 function load(id, u) {
-  const r = get('SELECT r.*, u.name requester FROM requests r JOIN users u ON u.id=r.requester_id WHERE r.id=?', id);
+  const r = get('SELECT r.*, u.name requester, u.position requester_position FROM requests r JOIN users u ON u.id=r.requester_id WHERE r.id=?', id);
   need(r && (r.requester_id === u.id || (r.status !== 'draft' && has(u, 'admin', 'wg', 'secretary', 'committee'))), 'ไม่พบคำขอนี้', 404);
   return r;
 }
@@ -143,6 +143,7 @@ app.post('/api/requests/:id/submit', only('head'), (q, s) => {
   if (r.has_letter && !has1('letter')) p.push('ยังไม่ได้แนบหนังสือภายใน');
   if (!r.has_letter && has1('letter')) p.push('แนบหนังสือภายในไว้ แต่ไม่ได้ติ๊กว่ามีหนังสือ ให้ติ๊กหรือลบไฟล์');
   for (const [k, l] of Object.entries(PICS)) if (!has1(k)) p.push(`ยังไม่ได้แนบ${l}`);
+  if (e.items.some((i) => i.acquire === 'replace') && !has1('repair')) p.push('มีรายการทดแทน ต้องแนบใบงานช่าง');
   if (!e.items.length) p.push('ยังไม่มีรายการที่ขอ');
   e.items.forEach((i, n) => itemProblems(i, stdById.get(i.std_id)).forEach((x) => p.push(`รายการที่ ${n + 1}: ${x}`)));
   const dup = r.doc_no && get("SELECT req_no FROM requests WHERE doc_no=? AND id<>? AND status<>'draft'", r.doc_no, r.id);

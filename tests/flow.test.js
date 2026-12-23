@@ -112,8 +112,9 @@ test('รอข้อมูลทั้งเรื่องไม่แยก�
   const up = (k, n) => h('POST', `/requests/${r.id}/files?kind=${k}&name=${n}`, null, Buffer.from('x'));
   assert.equal((await up('photo', 'a.pdf')).s, 400); await up('photo', 'a.jpg'); await up('need', 'b.png');
   const none = { ...body('พล 1/23', [item({ acquire: 'replace', old_asset_no: '1', old_year: 2560 })]), has_letter: false, budget: '', phone: '' };
-  await h('PUT', `/requests/${r.id}`, none); assert.equal((await h('POST', `/requests/${r.id}/submit`)).b.error, 'ยังไม่ได้ใส่เบอร์ติดต่อ');
-  await h('PUT', `/requests/${r.id}`, { ...none, phone: '1' }); const ok = await h('POST', `/requests/${r.id}/submit`);
+  await h('PUT', `/requests/${r.id}`, none); assert.equal((await h('POST', `/requests/${r.id}/submit`)).b.error, 'ยังไม่ได้ใส่เบอร์ติดต่อ\nมีรายการทดแทน ต้องแนบใบงานช่าง');
+  await h('PUT', `/requests/${r.id}`, { ...none, phone: '1' }); assert.equal((await h('POST', `/requests/${r.id}/submit`)).b.error, 'มีรายการทดแทน ต้องแนบใบงานช่าง');
+  await up('repair', 'j.pdf'); const ok = await h('POST', `/requests/${r.id}/submit`);
   assert.equal(ok.b.status, 'wg'); assert.equal(ok.b.doc_no + ok.b.doc_date + ok.b.title, '');
 });
 
