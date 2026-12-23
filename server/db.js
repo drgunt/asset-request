@@ -28,6 +28,11 @@ CREATE TABLE IF NOT EXISTS files(id INTEGER PRIMARY KEY, request_id INTEGER NOT 
 CREATE TABLE IF NOT EXISTS logs(id INTEGER PRIMARY KEY, request_id INTEGER REFERENCES requests(id) ON DELETE CASCADE, user_id INTEGER, action TEXT NOT NULL, note TEXT DEFAULT '', at TEXT NOT NULL);
 `);
 
+// คอลัมน์ที่เพิ่มภายหลัง (ฐานข้อมูลเดิมใช้ต่อได้)
+for (const [t, c, d] of [['requests', 'staff_count', 'INTEGER'], ['requests', 'pc_count', 'INTEGER'], ['requests', 'printer_count', 'INTEGER'], ['requests', 'workload', "TEXT DEFAULT ''"],
+  ['requests', 'root_id', 'INTEGER'], ['requests', 'dir_no', "TEXT DEFAULT ''"], ['requests', 'dir_date', 'TEXT'], ['items', 'approved_qty', 'INTEGER'], ['meetings', 'agenda', 'TEXT']])
+  if (!db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`);
+
 export const all = (q, ...p) => db.prepare(q).all(...p);
 export const get = (q, ...p) => db.prepare(q).get(...p);
 export const run = (q, ...p) => db.prepare(q).run(...p);

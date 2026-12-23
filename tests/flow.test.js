@@ -18,10 +18,10 @@ async function login(n) {
 }
 const item = (o = {}) => ({ category: 'net', std_id: 35, name: 'Access Point', spec_level: 'equal', qty: 2, unit: 'เครื่อง', price: 4500, ...o });
 const body = (doc, items) => ({ doc_no: doc, doc_date: '2026-12-01', title: 'ขออุปกรณ์', reason: 'จำเป็น', location: 'อาคาร 1', budget: 'เงินบำรุง', items });
-async function submit(h, doc, items, quote) {
+async function submit(h, doc, items) {
   const { b } = await h('POST', '/requests', body(doc, items));
   await h('POST', `/requests/${b.id}/files?kind=letter&name=a.pdf`, null, Buffer.from('%PDF-1'));
-  if (quote) await h('POST', `/requests/${b.id}/files?kind=quote&name=q.pdf`, null, Buffer.from('%PDF-1'));
+  await h('POST', `/requests/${b.id}/files?kind=quote&name=q.pdf`, null, Buffer.from('%PDF-1'));
   const r = await h('POST', `/requests/${b.id}/submit`); assert.equal(r.s, 200, r.b.error); return b.id;
 }
 const approve = async (id) => { let r; for (const n of [2001, 2002, 2003]) r = await (await login(n))('POST', `/requests/${id}/review`, {}); return r.b; };
@@ -60,14 +60,14 @@ test('flow เต็ม: หนังสือ 1 เลข หลายราย
   assert.equal((await sec('PUT', `/meetings/${m.id}`, { date: m.date })).s, 409);
   assert.equal((await sec('POST', `/requests/${id}/advance`, {})).s, 400);
   assert.equal((await sec('POST', `/requests/${id}/files?kind=signed&name=s.pdf`, null, Buffer.from('%PDF'))).s, 200);
-  for (const [st, b] of [['procure', {}], ['received', { date: '2026-02-01' }], ['installed', {}], ['done', {}]]) { r = await sec('POST', `/requests/${id}/advance`, b); assert.equal(r.b.status, st); }
+  for (const [st, b] of [['director', {}], ['procure', { date: '2026-01-20', note: '123' }], ['received', { date: '2026-02-01' }], ['installed', {}], ['done', {}]]) { r = await sec('POST', `/requests/${id}/advance`, b); assert.equal(r.b.status, st); }
   const f = await fetch(base + '/files/' + r.b.files[0].id); assert.equal(f.status, 401);
 });
 
 test('ไม่ต้องเข้ากรรมการ, เกินอำนาจ, แก้ไขตามมติ', async () => {
   const h = await login(1001), sec = await login(3001);
   assert.equal((await approve(await submit(h, 'พล 1/2', [item({ category: 'install', std_id: null, price: 0 })]))).status, 'procure');
-  const id = await submit(h, 'พล 1/3', [item({ std_id: null, price: 2e6, qty: 1, reason: 'ไม่มีในเกณฑ์' })], true);
+  const id = await submit(h, 'พล 1/3', [item({ std_id: null, price: 2e6, qty: 1, reason: 'ไม่มีในเกณฑ์' })]);
   assert.equal((await approve(id)).level, 'province');
   const m = (await sec('POST', '/meetings', { date: '2026-02-15' })).b, a = (await sec('POST', `/meetings/${m.id}/agenda`, { request_id: id })).b.agenda[0];
   await sec('PUT', `/meetings/${m.id}`, { date: m.date, attendees: m.members.map((u) => u.id), resolutions: [{ id: a.items[0].id, resolution: 'revise', note: 'แก้สเปก' }] }); await sec('POST', `/meetings/${m.id}/close`);
@@ -75,6 +75,42 @@ test('ไม่ต้องเข้ากรรมการ, เกินอำ
   await h('POST', `/requests/${id}/amend`, { comment: 'แก้แล้ว' }); await sec('POST', `/requests/${id}/files?kind=signed&name=s.pdf`, null, Buffer.from('%PDF'));
   assert.equal((await sec('POST', `/requests/${id}/advance`, {})).b.status, 'forward');
   assert.equal((await sec('POST', `/requests/${id}/advance`, {})).s, 400);
+});
+
+test('รอข้อมูลเพิ่มเติม: แยกรายการ รายงานเดิมไม่เปลี่ยน และกลับเข้าประชุมได้', async () => {
+  const h = await login(1001), h2 = await login(1002), sec = await login(3001), pdf = Buffer.from('%PDF');
+  const id = await submit(h, 'พล 1/20', [item({ std_id: null, qty: 4, price: 200000, reason: 'ก' }), item({ name: 'เครื่องพิมพ์', std_id: null, price: 300000, qty: 1, reason: 'ข' }), item({ name: 'เช่า', qty: 1 })]);
+  assert.equal((await approve(id)).level, 'province');
+  const m = (await sec('POST', '/meetings', { date: '2026-03-15' })).b, its = (await sec('POST', `/meetings/${m.id}/agenda`, { request_id: id })).b.agenda[0].items;
+  const vote = (x) => sec('PUT', `/meetings/${m.id}`, { date: m.date, attendees: m.members.map((u) => u.id), resolutions: x });
+  assert.match((await vote([{ id: its[0].id, resolution: 'approve', approved_qty: 5 }])).b.error, /จำนวนที่อนุมัติ/);
+  assert.equal((await vote([{ id: its[0].id, resolution: 'toString' }])).s, 400);
+  await vote([{ id: its[0].id, resolution: 'approve', approved_qty: 3 }, { id: its[1].id, resolution: 'info' }, { id: its[2].id, resolution: 'other_end', note: 'ใช้เครื่องเช่า' }]);
+  assert.match((await sec('POST', `/meetings/${m.id}/close`)).b.error, /ข้อมูลที่ต้องการเพิ่ม/);
+  await vote([{ id: its[1].id, resolution: 'info', note: 'ขอรูปหน้างาน' }]); assert.equal((await sec('POST', `/meetings/${m.id}/close`)).s, 200);
+  const p = (await h('GET', `/requests/${id}`)).b; assert.equal(p.status, 'sign'); assert.equal(p.items.length, 2); assert.equal(p.items[0].approved_qty, 3); assert.equal(p.level, 'province');
+  const c = (await h('GET', '/requests')).b.find((r) => r.root_id === id); assert.equal(c.req_no, p.req_no + '-2'); assert.equal(c.status, 'info'); assert.equal(c.level, 'province'); assert.equal(c.total, 300000);
+  const up = (u, k) => u('POST', `/requests/${c.id}/files?kind=${k}&name=${k}.png`, null, pdf);
+  assert.equal((await up(h2, 'photo')).s, 404); assert.equal((await up(sec, 'photo')).s, 403);
+  const old = (await h('GET', `/requests/${c.id}`)).b.files[0]; assert.equal((await h('DELETE', `/requests/${c.id}/files/${old.id}`)).s, 409);
+  const ph = (await up(h, 'photo')).b.files.at(-1); assert.equal((await h('DELETE', `/requests/${c.id}/files/${ph.id}`)).s, 200); assert.equal((await up(h, 'photo')).s, 200);
+  assert.equal((await h('POST', `/requests/${c.id}/info`, {})).s, 400);
+  const x = (await h('POST', `/requests/${c.id}/info`, { comment: 'แนบรูปแล้ว', staff_count: 12, workload: '30 เตียง' })).b; assert.equal(x.status, 'queue'); assert.equal(x.staff_count, 12);
+  const m2 = (await sec('POST', '/meetings', { date: '2026-04-15' })).b; assert.equal((await sec('POST', `/meetings/${m2.id}/agenda`, { request_id: c.id })).b.agenda[0].items.length, 1);
+  const was = (await sec('GET', `/meetings/${m.id}`)).b.agenda; assert.equal(was.length, 1); assert.equal(was[0].items[1].resolution, 'info');
+});
+
+test('รอข้อมูลทั้งเรื่องไม่แยกคำขอ, ผอ. ไม่อนุมัติ, ทดแทนต้องมีใบงานช่าง', async () => {
+  const h = await login(1001), sec = await login(3001), id = await submit(h, 'พล 1/21', [item()]); await approve(id);
+  const m = (await sec('POST', '/meetings', { date: '2026-05-15' })).b, i = (await sec('POST', `/meetings/${m.id}/agenda`, { request_id: id })).b.agenda[0].items[0];
+  await sec('PUT', `/meetings/${m.id}`, { date: m.date, attendees: m.members.map((u) => u.id), resolutions: [{ id: i.id, resolution: 'info', note: 'ก' }] }); await sec('POST', `/meetings/${m.id}/close`);
+  assert.equal((await h('GET', `/requests/${id}`)).b.status, 'info');
+  const b = await submit(h, 'พล 1/22', [item({ category: 'material', std_id: null })]); assert.equal((await approve(b)).status, 'director');
+  assert.equal((await sec('POST', `/requests/${b}/advance`, {})).s, 400);
+  assert.equal((await sec('POST', `/requests/${b}/advance`, { decision: 'reject', note: 'งบไม่พอ' })).b.status, 'rejected');
+  const r = (await h('POST', '/requests', body('พล 1/23', [item({ acquire: 'replace', old_asset_no: '1', old_year: 2560 })]))).b;
+  assert.match((await h('POST', `/requests/${r.id}/submit`)).b.error, /ใบงานช่าง/);
+  await h('POST', `/requests/${r.id}/files?kind=repair&name=j.png`, null, Buffer.from('x')); assert.doesNotMatch((await h('POST', `/requests/${r.id}/submit`)).b.error, /ใบงานช่าง/);
 });
 
 test('สิทธิ์และการตรวจข้อมูล', async () => {

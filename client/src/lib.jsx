@@ -12,13 +12,14 @@ export const thDate = (s) => s ? new Date(s.length === 10 ? s + 'T00:00' : s).to
 export const thTime = (s) => new Date(s).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 export const STATUS = {
   draft: ['ฉบับร่าง', 'gray'], returned: ['ส่งกลับแก้ไข', 'red'], wg: ['รอคณะทำงาน', 'amber'], queue: ['รอเข้าวาระ', 'amber'], agenda: ['อยู่ในวาระประชุม', 'blue'],
-  amend: ['รอแก้ไขตามมติ', 'red'], sign: ['รอ CIO/ประธานลงนาม', 'amber'], forward: ['รอคณะกรรมการระดับถัดไป', 'amber'], rejected: ['ไม่เห็นชอบ', 'red'],
+  info: ['รอข้อมูลเพิ่มเติม', 'red'], director: ['รอ ผอ. อนุมัติ', 'amber'], amend: ['รอแก้ไขตามมติ', 'red'], sign: ['รอ CIO/ประธานลงนาม', 'amber'], forward: ['รอคณะกรรมการระดับถัดไป', 'amber'], rejected: ['ไม่เห็นชอบ', 'red'],
   procure: ['รอจัดหา / ตรวจรับ', 'blue'], received: ['ตรวจรับแล้ว รอติดตั้ง', 'blue'], installed: ['ติดตั้งแล้ว รอรายงานผล', 'blue'], done: ['เสร็จสิ้น', 'green'] };
 export const LEVEL = { none: 'ไม่ต้องเข้ากรรมการ', hospital: 'กรรมการ รพ. พิจารณาได้', province: 'เกินอำนาจ รพ. ต้องเสนอ สสจ.', region: 'เกินอำนาจ รพ. ต้องเสนอเขตสุขภาพ', ministry: 'เกินอำนาจ รพ. ต้องเสนอกระทรวง สธ.', mdes: 'เกิน 200 ล้าน ต้องเสนอกระทรวงดิจิทัลฯ' };
 export const MATCH = { match: ['ตรงเกณฑ์', 'green'], nomatch: ['ไม่ตรงเกณฑ์', 'red'], none: ['ไม่มีในเกณฑ์', 'amber'], na: ['-', ''] };
-export const RESOL = { approve: 'เห็นชอบในหลักการ', revise: 'เห็นชอบในหลักการและขอให้แก้ไข', reject: 'ไม่เห็นชอบในหลักการ' };
-export const ACQ = { new: 'จัดหาใหม่ (ไม่เคยมี)', expand: 'จัดหาใหม่ (เพิ่ม/ขยาย)', replace: 'ทดแทนของเดิม' };
-export const FILEKIND = { letter: 'หนังสือภายใน', quote: 'ใบเสนอราคา / ราคาอ้างอิง', other: 'เอกสารอื่น', signed: 'แบบรายงานที่ลงนามแล้ว' };
+export const RESOL = { approve: 'เห็นชอบในหลักการ', revise: 'เห็นชอบในหลักการและขอให้แก้ไข', reject: 'ไม่เห็นชอบในหลักการ', info: 'รอข้อมูลเพิ่มเติม', other_go: 'อื่นๆ (ดำเนินการต่อ)', other_end: 'อื่นๆ (จบเรื่อง)' };
+export const resolText = (i) => RESOL[i.resolution] + (i.approved_qty ? ` ${i.approved_qty} ${i.unit}` : '');
+export const ACQ = { new: 'จัดหาใหม่ (ไม่เคยมี)', expand: 'เพิ่มจำนวน (มีใช้อยู่แล้ว)', replace: 'ทดแทนของเดิม' };
+export const FILEKIND = { letter: 'หนังสือภายใน', quote: 'ใบเสนอราคา', repair: 'ใบงานช่าง', photo: 'รูปถ่ายหน้างาน', need: 'ข้อมูลความจำเป็น / ภาระงาน', other: 'เอกสารอื่น', signed: 'แบบรายงานที่ลงนามแล้ว' };
 export const ROLE = { head: 'หัวหน้างาน (ผู้ขอ)', wg: 'คณะทำงาน', secretary: 'เลขานุการ', committee: 'กรรมการ', admin: 'ผู้ดูแลระบบ' };
 export const Tag = ({ v }) => v?.[1] ? <span className={'tag ' + v[1]}>{v[0]}</span> : <span>{v?.[0]}</span>;
 export const Field = ({ label, children, wide }) => <label className={'field' + (wide ? ' wide' : '')}><span>{label}</span>{children}</label>;
