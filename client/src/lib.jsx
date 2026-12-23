@@ -8,6 +8,10 @@ export async function api(method, url, body, raw) {
 export const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 export const baht = (n) => Number(n || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 });
+export const PLAN = { in: 'ในแผน', out: 'นอกแผน' };
+// ข้อมูลที่นำเข้าอาจไม่มีราคาหรือจำนวน
+export const money = (n) => n ? baht(n) : '-';
+export const qtyText = (i) => i.qty ? `${i.qty} ${i.unit}` : 'ไม่ระบุ';
 export const thDate = (s) => s ? new Date(s.length === 10 ? s + 'T00:00' : s).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
 export const thTime = (s) => new Date(s).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 export const STATUS = {
@@ -18,14 +22,15 @@ export const MATCH = { match: ['ตรงเกณฑ์', 'green'], nomatch: ['
 export const RESOL = { approve: 'เห็นชอบในหลักการ', revise: 'เห็นชอบในหลักการและขอให้แก้ไข', reject: 'ไม่เห็นชอบในหลักการ', info: 'รอข้อมูลเพิ่มเติม', other_go: 'อื่นๆ (ดำเนินการต่อ)', other_end: 'อื่นๆ (จบเรื่อง)' };
 export const resolText = (i) => RESOL[i.resolution] + (i.approved_qty ? ` ${i.approved_qty} ${i.unit}` : '');
 export const ACQ = { new: 'จัดหาใหม่ (ไม่เคยมี)', expand: 'เพิ่มจำนวน (มีใช้อยู่แล้ว)', replace: 'ทดแทนของเดิม' };
-export const FILEKIND = { letter: 'หนังสือภายใน', quote: 'ใบเสนอราคา', repair: 'ใบงานช่าง', photo: 'รูปถ่ายสถานที่ติดตั้ง', need: 'รูปถ่ายหน้างานขณะปฏิบัติงาน', other: 'อื่นๆ เช่น ใบสรุปประชุม ใบคำสั่งการ', signed: 'แบบรายงานที่ลงนามแล้ว' };
+export const FILEKIND = { letter: 'หนังสือภายใน', plan: 'เอกสารอนุมัติแผน', quote: 'ใบเสนอราคา', repair: 'ใบงานช่าง', photo: 'รูปถ่ายสถานที่ติดตั้ง', need: 'รูปถ่ายหน้างานขณะปฏิบัติงาน', other: 'อื่นๆ เช่น ใบสรุปประชุม ใบคำสั่งการ', signed: 'แบบรายงานที่ลงนามแล้ว' };
 // คำขอที่ไม่มีหนังสือภายใน ใช้เลขคำขอและชื่อรายการแทน
 export const docName = (r) => r.doc_no || r.req_no;
 export const titleOf = (r) => r.title || (r.itemNames || r.items.map((i) => i.name)).filter(Boolean).join(', ') || 'คำขอ';
 // คำแนะนำตามระเบียบก่อนคณะทำงานเลือก หลังเลือกแล้วคือผลที่เลือก
 export const routeOf = (r) => r.level === 'none' ? ['ไม่ต้องผ่านคณะกรรมการ', 'green'] : ['ส่งเข้าคณะกรรมการ', 'blue'];
 export const roundText = (r) => r.rounds.map((m) => `${m.no}/${m.fy}`).join(', ');
-export const meetText = (m) => `ครั้งที่ ${m.no}/${m.fy} วันที่ ${thDate(m.date)}`;
+export const dayText = (d) => d ? 'วันที่ ' + thDate(d) : 'ยังไม่ระบุวันที่';
+export const meetText = (m) => `ครั้งที่ ${m.no}/${m.fy} ${dayText(m.date)}`;
 export const today = () => new Date().toLocaleDateString('sv-SE');
 // รอบประชุมที่ยังไม่ปิด เรียงจากรอบที่ใกล้ที่สุด รอบที่เลยวันแล้วอยู่ท้าย
 export const openRounds = (ms) => ms.filter((m) => m.status === 'planned').sort((a, b) => (a.date < today()) - (b.date < today()) || a.date.localeCompare(b.date));

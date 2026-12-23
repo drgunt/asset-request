@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import garuda from './garuda.png';
-import { docName, titleOf, routeOf, meetText, openRounds, today, CLOSED, api, useApp, useAct, baht, thDate, thTime, STATUS, LEVEL, MATCH, resolText, ACQ, FILEKIND, Tag, Field } from './lib.jsx';
+import { docName, titleOf, routeOf, PLAN, money, qtyText, meetText, openRounds, today, CLOSED, api, useApp, useAct, baht, thDate, thTime, STATUS, LEVEL, MATCH, resolText, ACQ, FILEKIND, Tag, Field } from './lib.jsx';
 
 export function RequestList() {
   const { has, go } = useApp(), [rows, setRows] = useState(null), [f, setF] = useState('todo'), [q, setQ] = useState(''), { act, Err } = useAct();
@@ -28,14 +28,16 @@ export function RequestForm({ id }) {
   const setI = (n, p) => setR((o) => ({ ...o, items: o.items.map((x, j) => j === n ? { ...x, ...p } : x) }));
   const save = async () => { const x = await api(rid.current ? 'PUT' : 'POST', '/requests' + (rid.current ? '/' + rid.current : ''), { ...r, items: r.items.map((i) => ({ ...i, qty: Number(i.qty), price: Number(i.price) })) }); rid.current = x.id; setR((o) => ({ ...o, files: x.files })); return x; };
   const upload = (kind, fs) => act(async () => { await save(); await sendFiles(rid.current, kind, fs, (x) => setR((o) => ({ ...o, files: x.files }))); });
-  const total = r.items.reduce((s, i) => s + i.qty * i.price, 0), must = [r.has_letter && 'letter', r.items.some((i) => i.acquire === 'replace') && 'repair', 'photo', 'need'], std = ref.limits.useStandard, picks = (k) => <Uploads kinds={[k]} must={must} files={r.files} busy={busy} onPick={upload} />;
+  const total = r.items.reduce((s, i) => s + i.qty * i.price, 0), must = [r.has_letter && 'letter', r.plan === 'in' && 'plan', r.items.some((i) => i.acquire === 'replace') && 'repair', 'photo', 'need'], std = ref.limits.useStandard, picks = (k) => <Uploads kinds={[k]} must={must} files={r.files} busy={busy} onPick={upload} />;
   const input = (k, l, p = {}) => <Field label={l} wide={p.wide}>{p.area ? <textarea rows={3} value={r[k] || ''} onChange={set(k)} /> : <input {...p.i} value={r[k] || ''} onChange={set(k)} />}</Field>;
   return <><div className="head"><h1>{id ? 'แก้ไขคำขอ' : 'สร้างคำขอ'}</h1></div>
     <section className="card"><h2>หนังสือภายใน</h2><label className="tick"><input type="checkbox" checked={!!r.has_letter} onChange={(e) => setR({ ...r, has_letter: e.target.checked })} /> มีหนังสือภายใน</label>
       {!!r.has_letter && <div className="grid">{input('doc_no', 'เลขที่หนังสือภายใน')}{input('doc_date', 'วันที่หนังสือ', { i: { type: 'date' } })}{input('title', 'เรื่อง', { wide: true })}</div>}</section>
     <section className="card"><h2>สถานที่ติดตั้ง</h2><div className="grid">
-      {input('location', 'สถานที่ติดตั้ง (อาคาร ชั้น ห้อง)')}{input('phone', 'เบอร์ติดต่อ')}
-      <Field label="แหล่งเงิน (ไม่บังคับ)"><select value={r.budget || ''} onChange={set('budget')}><option value="">ไม่ระบุ</option>{['งบประมาณประจำปี', 'เงินเหลือจ่าย', 'เงินบำรุง', 'เงินนอกงบประมาณอื่น', 'คำของบประมาณประจำปี (ขาขึ้น)', 'ไม่ใช้งบประมาณ'].map((x) => <option key={x}>{x}</option>)}</select></Field></div>{picks('photo')}</section>
+      {input('location', 'สถานที่ติดตั้ง (อาคาร ชั้น ห้อง)')}{input('phone', 'เบอร์ติดต่อ')}</div>{picks('photo')}</section>
+    <section className="card"><h2>แผนและแหล่งเงิน</h2><div className="grid">
+      <Field label="แผน"><select value={r.plan || ''} onChange={set('plan')}><option value="">เลือกในแผนหรือนอกแผน</option>{Object.entries(PLAN).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+      <Field label="แหล่งเงิน (ไม่บังคับ)"><select value={r.budget || ''} onChange={set('budget')}><option value="">ไม่ระบุ</option>{['งบประมาณประจำปี', 'เงินเหลือจ่าย', 'เงินบำรุง', 'เงินนอกงบประมาณอื่น', 'คำของบประมาณประจำปี (ขาขึ้น)', 'ไม่ใช้งบประมาณ'].map((x) => <option key={x}>{x}</option>)}</select></Field></div>{r.plan === 'in' && picks('plan')}</section>
     <section className="card"><h2>ข้อมูลความจำเป็นและภาระงาน</h2>{input('reason', 'เหตุผลความจำเป็น', { area: true })}<NeedFields v={r} set={(p) => setR((o) => ({ ...o, ...p }))} />{picks('need')}<p className="muted">ระวังอย่าให้เห็นหน้าผู้ป่วยหรือข้อมูลผู้ป่วยบนจอ</p></section>
     <h2>รายการที่ขอ</h2>
     {r.items.map((i, n) => { const c = ref.categories[i.category], s = ref.standards.find((x) => x.id === Number(i.std_id)), off = std && c.std && i.price !== '' && (!s || Number(i.price) > s.price || i.spec_level === 'lower');
@@ -53,7 +55,7 @@ export function RequestForm({ id }) {
         {(off || young || i.reason) && <Field wide label={young ? 'เหตุผลความจำเป็น (เครื่องเดิมใช้มาไม่ถึง 7 ปี)' : 'เหตุผลความจำเป็น (ไม่ตรงเกณฑ์ราคากลาง)'}><textarea rows={2} value={i.reason} onChange={(e) => setI(n, { reason: e.target.value })} /></Field>}</div>
         <p className="muted">{c.need === undefined ? 'เข้ากรรมการเมื่อราคาต่อหน่วยหรือทั้งโครงการเกิน 20,000 บาท' : (c.need ? 'ต้องเข้ากรรมการ: ' : 'ไม่ต้องเข้ากรรมการ: ') + c.why} · รวม {baht(i.qty * i.price)} บาท</p></section>; })}
     <button onClick={() => setR({ ...r, items: [...r.items, blank()] })}>เพิ่มรายการ</button>
-    <section className="card"><h2>เอกสารแนบ</h2><Uploads kinds={[...(r.has_letter ? ['letter'] : []), 'quote', 'repair', 'photo', 'need', 'other']} must={must} files={r.files} busy={busy} onPick={upload} />
+    <section className="card"><h2>เอกสารแนบ</h2><Uploads kinds={[...(r.has_letter ? ['letter'] : []), ...(r.plan === 'in' ? ['plan'] : []), 'quote', 'repair', 'photo', 'need', 'other']} must={must} files={r.files} busy={busy} onPick={upload} />
       <Files files={r.files} onDel={(f) => act(async () => { const x = await api('DELETE', `/requests/${rid.current}/files/${f.id}`); setR((o) => ({ ...o, files: x.files })); })} /></section>
     {Err}<div className="actions"><b>รวม {baht(total)} บาท</b><button disabled={busy} onClick={() => act(async () => { const x = await save(); go('r/' + x.id); })}>บันทึกร่าง</button>
       <button className="primary" disabled={busy} onClick={() => act(async () => { setErr(''); await save(); await api('POST', `/requests/${rid.current}/submit`); go('r/' + rid.current); })}>ส่งให้คณะทำงาน</button></div></>;
@@ -85,11 +87,11 @@ function Cover({ r }) {
     <p className="row"><b>เรื่อง</b><span>{T(r.title || 'ขออนุมัติจัดหาครุภัณฑ์คอมพิวเตอร์และอุปกรณ์')}</span></p>
     <p className="to"><b>เรียน</b> ผู้อำนวยการ{HOSP}</p>
     <p className="para">ด้วย {T(r.dept)} {HOSP} มีความประสงค์ขออนุมัติจัดหารายการดังต่อไปนี้ เพื่อใช้งาน ณ {T(r.location || '-')}</p>
-    <ol>{r.items.map((i) => <li key={i.id}>{T(`${i.name} จำนวน ${i.qty} ${i.unit}`)}{i.acquire === 'replace' && T(` (ทดแทนของเดิม เลขครุภัณฑ์ ${i.old_asset_no || '-'})`)}</li>)}</ol>
+    <ol>{r.items.map((i) => <li key={i.id}>{T(`${i.name} จำนวน ${qtyText(i)}`)}{i.acquire === 'replace' && T(` (ทดแทนของเดิม เลขครุภัณฑ์ ${i.old_asset_no || '-'})`)}</li>)}</ol>
     {r.total > 0 && <p className="para">รวมเป็นเงินประมาณ {T(baht(r.total))} บาท{r.budget && T(` จาก${r.budget}`)}</p>}
     <p className="para pre">เหตุผลความจำเป็น {T(r.reason || '-')}</p>
     <p className="para">จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ</p>
-    <div className="by">ลงชื่อ ........................................<br />({r.requester})<br />{T(r.requester_position)}<br />{T(r.dept)}</div>
+    <div className="by">ลงชื่อ ........................................<br />({r.source ? '........................................' : r.requester})<br />{!r.source && <>{T(r.requester_position)}<br /></>}{T(r.dept)}</div>
     <div className="order"><b>คำสั่งผู้อำนวยการ</b><br />☐ อนุมัติ &nbsp; ☐ ไม่อนุมัติ ........................................<br /><br />ลงชื่อ ........................................<br />(........................................)<br />วันที่ ....................</div>
     <p className="refno">คำขอ {T(r.req_no)}</p></article>;
 }
@@ -120,15 +122,15 @@ export function RequestView({ id, staff, pop, view }) {
   else if (staff && r.status === 'queue' && has('secretary')) box = <><h2>รอเข้ารอบประชุม</h2><a className="btn" href="#/meetings">เลือกรอบประชุม</a></>;
   else if (r.status === 'amend' && own) box = <><h2>แก้ไขตามมติที่ประชุม</h2>{comment('แก้ไขอะไรแล้วบ้าง')}<button className="primary" disabled={busy} onClick={() => post('amend', { comment: c })}>ยืนยันว่าแก้ไขแล้ว</button></>;
   else if (r.status === 'info' && own) box = <><h2>ที่ประชุมขอข้อมูลเพิ่มเติม</h2><ul>{r.items.filter((i) => i.need).map((i) => <li key={i.id}>{i.name}: {i.resolution_note}</li>)}</ul><NeedFields v={nd} set={(p) => setNd((o) => ({ ...o, ...p }))} />
-    <Uploads kinds={['photo', 'need', 'repair', 'quote', 'other']} files={r.files.filter((f) => f.at > r.meeting.closed_at)} busy={busy} onPick={(k, fs) => act(() => sendFiles(id, k, fs, setR))} />{comment('ส่งข้อมูลอะไรเพิ่ม')}<div className="btns"><button className="primary" disabled={busy} onClick={() => post('info', { ...nd, comment: c })}>ส่งข้อมูลและรอเข้าวาระครั้งถัดไป</button></div></>;
+    <Uploads kinds={['photo', 'need', 'plan', 'repair', 'quote', 'other']} files={r.files.filter((f) => f.at > r.meeting.closed_at)} busy={busy} onPick={(k, fs) => act(() => sendFiles(id, k, fs, setR))} />{comment('ส่งข้อมูลอะไรเพิ่ม')}<div className="btns"><button className="primary" disabled={busy} onClick={() => post('info', { ...nd, comment: c })}>ส่งข้อมูลและรอเข้าวาระครั้งถัดไป</button></div></>;
   if (view) box = null;
-  return <div className="rv">{!pop && <Cover r={r} />}<div className="sheet"><p className="printonly doc">ใบสรุปรายการขอครุภัณฑ์คอมพิวเตอร์ โรงพยาบาลพุทธชินราช พิษณุโลก</p><div className="head"><div><h1>{titleOf(r)}</h1><p className="muted">{r.req_no} · {r.dept} · {r.requester}</p></div><div className="btns noprint"><Tag v={STATUS[r.status]} /></div></div>{Err}
+  return <div className="rv">{!pop && <Cover r={r} />}<div className="sheet"><p className="printonly doc">ใบสรุปรายการขอครุภัณฑ์คอมพิวเตอร์ โรงพยาบาลพุทธชินราช พิษณุโลก</p><div className="head"><div><h1>{titleOf(r)}</h1><p className="muted">{r.req_no} · {r.dept} · {r.source ? 'นำเข้าจาก ' + r.source : r.requester}</p></div><div className="btns noprint"><Tag v={STATUS[r.status]} /></div></div>{Err}
     {pop ? <p className="prints"><a href={'#/w/' + id}>เปิดเต็มหน้าเพื่อพิมพ์</a></p> : <div className="btns noprint prints"><span className="muted">พิมพ์</span><button onClick={() => printAs('cover')}>ใบปะหน้า</button><button onClick={() => printAs('list')}>ใบสรุปรายการ</button><button onClick={() => printAs('both')}>ทั้งสองใบ</button></div>}
     {box && <section className="card do noprint">{box}</section>}
-    <section className="card"><dl>{!!r.has_letter && <><dt>เลขที่หนังสือ</dt><dd>{r.doc_no || '-'} ลงวันที่ {thDate(r.doc_date)}</dd></>}<dt>เหตุผลความจำเป็น</dt><dd>{r.reason || '-'}</dd>{(r.workload || COUNTS.some(([k]) => r[k] != null)) && <><dt>ข้อมูลความจำเป็น</dt><dd><NeedInfo r={r} /></dd></>}<dt>สถานที่ติดตั้ง</dt><dd>{r.location || '-'}</dd>{r.budget && <><dt>แหล่งเงิน</dt><dd>{r.budget}</dd></>}<dt>เบอร์ติดต่อ</dt><dd>{r.phone || '-'}</dd>
-      <dt>เส้นทาง</dt><dd>{LEVEL[r.level]}</dd>{r.rounds.length > 0 && <><dt>การประชุม</dt><dd>{r.rounds.map((m) => `ครั้งที่ ${m.no}/${m.fy} วันที่ ${thDate(m.date)}`).join('\n')}</dd></>}{r.daysLeft !== null && <><dt>กำหนดพิจารณา</dt><dd>เหลือ {r.daysLeft} วัน จาก 60 วัน</dd></>}</dl></section>
+    <section className="card"><dl>{!!r.has_letter && <><dt>เลขที่หนังสือ</dt><dd>{r.doc_no || '-'} ลงวันที่ {thDate(r.doc_date)}</dd></>}<dt>เหตุผลความจำเป็น</dt><dd>{r.reason || '-'}</dd>{(r.workload || COUNTS.some(([k]) => r[k] != null)) && <><dt>ข้อมูลความจำเป็น</dt><dd><NeedInfo r={r} /></dd></>}<dt>สถานที่ติดตั้ง</dt><dd>{r.location || '-'}</dd>{r.plan && <><dt>แผน</dt><dd>{PLAN[r.plan]}</dd></>}{r.source_note && <><dt>บันทึกเดิม</dt><dd>{r.source_note}</dd></>}{r.budget && <><dt>แหล่งเงิน</dt><dd>{r.budget}</dd></>}<dt>เบอร์ติดต่อ</dt><dd>{r.phone || '-'}</dd>
+      <dt>เส้นทาง</dt><dd>{LEVEL[r.level]}</dd>{r.rounds.length > 0 && <><dt>การประชุม</dt><dd>{r.rounds.map(meetText).join('\n')}</dd></>}{r.daysLeft !== null && <><dt>กำหนดพิจารณา</dt><dd>{r.daysLeft < 0 ? `เกินกำหนด ${-r.daysLeft} วัน` : `เหลือ ${r.daysLeft} วัน จาก 60 วัน`}</dd></>}</dl></section>
     <h2>รายการ</h2><div className="scroll"><table><thead><tr><th>รายการ</th><th className="num">จำนวน</th><th className="num">ราคาต่อหน่วย</th><th className="num">รวม</th>{std && <th>เทียบเกณฑ์</th>}<th>กรรมการ</th><th>มติ</th></tr></thead><tbody>
-      {r.items.map((i) => <tr key={i.id}><td>{i.name}<small>{ACQ[i.acquire]}{i.old_asset_no && ` · เดิม ${i.old_asset_no} (พ.ศ. ${i.old_year})`}</small>{i.reason && <small>เหตุผล: {i.reason}</small>}{i.spec && <details className="noprint"><summary>คุณลักษณะ</summary><pre>{i.spec}</pre></details>}</td><td className="num">{i.qty} {i.unit}</td><td className="num">{baht(i.price)}</td><td className="num">{baht(i.amount)}</td>{std && <td><Tag v={MATCH[i.match]} /></td>}
+      {r.items.map((i) => <tr key={i.id}><td>{i.name}<small>{ACQ[i.acquire]}{i.old_asset_no && ` · เดิม ${i.old_asset_no} (พ.ศ. ${i.old_year})`}</small>{i.reason && <small>เหตุผล: {i.reason}</small>}{i.spec && <details className="noprint"><summary>คุณลักษณะ</summary><pre>{i.spec}</pre></details>}</td><td className="num">{qtyText(i)}</td><td className="num">{money(i.price)}</td><td className="num">{money(i.amount)}</td>{std && <td><Tag v={MATCH[i.match]} /></td>}
         <td>{i.need ? 'ต้องเข้า' : 'ไม่ต้องเข้า'}<small>{i.why}</small></td>
         <td>{r.meeting?.status === 'closed' && i.resolution ? resolText(i) : '-'}{r.meeting?.status === 'closed' && i.resolution_note && <small>{i.resolution_note}</small>}</td></tr>)}</tbody><tfoot><tr><td colSpan={3}>รวมทั้งสิ้น</td><td className="num">{baht(r.total)}</td><td colSpan={std ? 3 : 2}>{r.nonStdTotal > 0 && `ไม่ตรงเกณฑ์รวม ${baht(r.nonStdTotal)} บาท`}</td></tr></tfoot></table></div>
     <div className="sign printonly">{['ผู้รายงาน', 'ผู้เสนอโครงการ', 'ผู้เห็นชอบในหลักการ (CIO หรือประธานกรรมการ)'].map((x) => <div key={x}>ลงชื่อ ........................................<br />(........................................)<br />{x}<br />วันที่ ....................</div>)}</div>

@@ -11,7 +11,7 @@ const [a, b, sec, wg] = await Promise.all([1001, 1002, 3001, 2001].map(login));
 if ((await sec('GET', '/requests?all=1')).some((r) => r.doc_no.startsWith('ตัวอย่าง'))) { console.log('มีข้อมูลตัวอย่างแล้ว'); process.exit(); }
 const { standards } = await a('GET', '/ref'), std = (id, qty, o) => { const s = standards.find((x) => x.id === id); return { category: 'hw', std_id: id, name: s.name, spec: s.spec, price: s.price, qty, unit: 'เครื่อง', ...o }; };
 async function send(h, no, title, location, items, to) {
-  const r = await h('POST', '/requests', { has_letter: true, doc_no: `ตัวอย่าง 0033/${no}`, doc_date: '2026-12-15', title, reason: 'ข้อมูลตัวอย่างสำหรับทดลองใช้ระบบ', location, phone: '34404', budget: 'เงินบำรุง', items });
+  const r = await h('POST', '/requests', { has_letter: true, plan: 'out', doc_no: `ตัวอย่าง 0033/${no}`, doc_date: '2026-12-15', title, reason: 'ข้อมูลตัวอย่างสำหรับทดลองใช้ระบบ', location, phone: '34404', budget: 'เงินบำรุง', items });
   for (const k of ['letter', 'quote', 'repair', 'photo', 'need']) await h('POST', `/requests/${r.id}/files?kind=${k}&name=${k}.png`, null, png);
   await h('POST', `/requests/${r.id}/submit`); if (to) await wg('POST', `/requests/${r.id}/decide`, { to });
 }

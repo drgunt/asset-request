@@ -17,7 +17,7 @@ async function login(n) {
   return async (method, url, body, raw) => { const x = await fetch(base + url, { method, headers: { Cookie, 'X-App': 'asset-request', 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw || (body && JSON.stringify(body)) }); return { s: x.status, b: await x.json() }; };
 }
 const item = (o = {}) => ({ category: 'net', std_id: 35, name: 'Access Point', spec_level: 'equal', qty: 2, unit: 'เครื่อง', price: 4500, ...o });
-const body = (doc, items) => ({ has_letter: true, phone: '34404', doc_no: doc, doc_date: '2026-12-01', title: 'ขออุปกรณ์', reason: 'จำเป็น', location: 'อาคาร 1', budget: 'เงินบำรุง', items });
+const body = (doc, items) => ({ has_letter: true, plan: 'out', phone: '34404', doc_no: doc, doc_date: '2026-12-01', title: 'ขออุปกรณ์', reason: 'จำเป็น', location: 'อาคาร 1', budget: 'เงินบำรุง', items });
 async function submit(h, doc, items) {
   const { b } = await h('POST', '/requests', body(doc, items));
   await h('POST', `/requests/${b.id}/files?kind=letter&name=a.pdf`, null, Buffer.from('%PDF-1'));
@@ -108,8 +108,13 @@ test('รอข้อมูลทั้งเรื่องไม่แยก�
   const none = { ...body('พล 1/23', [item({ acquire: 'replace', old_asset_no: '1', old_year: 2560 })]), has_letter: false, budget: '', phone: '' };
   await h('PUT', `/requests/${r.id}`, none); assert.equal((await h('POST', `/requests/${r.id}/submit`)).b.error, 'ยังไม่ได้ใส่เบอร์ติดต่อ\nมีรายการทดแทน ต้องแนบใบงานช่าง');
   await h('PUT', `/requests/${r.id}`, { ...none, phone: '1' }); assert.equal((await h('POST', `/requests/${r.id}/submit`)).b.error, 'มีรายการทดแทน ต้องแนบใบงานช่าง');
-  await up('repair', 'j.pdf'); const ok = await h('POST', `/requests/${r.id}/submit`);
-  assert.equal(ok.b.status, 'wg'); assert.equal(ok.b.doc_no + ok.b.doc_date + ok.b.title, '');
+  await up('repair', 'j.pdf');
+  for (const [plan, e] of [['', 'ยังไม่ได้เลือกในแผนหรือนอกแผน'], ['in', 'อยู่ในแผน ต้องแนบเอกสารอนุมัติแผน']]) { await h('PUT', `/requests/${r.id}`, { ...none, phone: '1', plan }); assert.equal((await h('POST', `/requests/${r.id}/submit`)).b.error, e); }
+  assert.equal((await h('PUT', `/requests/${r.id}`, { ...none, plan: 'x' })).s, 400); await up('plan', 'plan.pdf');
+  const db = await import('../server/db.js'), old = db.run("INSERT INTO meetings(no,fy,date,status,agenda) VALUES(90,2570,'','closed','[]')").lastInsertRowid, D = (date) => sec('PUT', `/meetings/${old}/date`, { date });
+  assert.equal((await sec('GET', `/meetings/${old}`)).b.cutoff, ''); assert.equal((await D('2026-09-30')).s, 400); assert.equal((await D('2026-10-28')).b.date, '2026-10-28'); assert.equal((await D('2026-10-29')).s, 409);
+  const ok = await h('POST', `/requests/${r.id}/submit`);
+  assert.equal(ok.b.status, 'wg'); assert.equal(ok.b.plan, 'in'); assert.equal(ok.b.doc_no + ok.b.doc_date + ok.b.title, '');
 });
 
 test('คณะทำงานเลือกผล 3 ทาง เปลี่ยนได้ก่อนลงมติ และคนเดียวหลายสิทธิ์', async () => {

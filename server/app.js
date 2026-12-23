@@ -11,7 +11,7 @@ const ROLES = ['admin', 'head', 'wg', 'secretary', 'committee'];
 // go = จัดหาต่อ, end = จบเรื่อง, info = รอผู้ขอส่งข้อมูลแล้วกลับเข้าวาระ
 const RES = { approve: ['เห็นชอบ', 'go'], revise: ['เห็นชอบและขอให้แก้ไข', 'go'], reject: ['ไม่เห็นชอบ', 'end'], info: ['รอข้อมูลเพิ่มเติม', 'info'], other_go: ['อื่นๆ (ดำเนินการต่อ)', 'go'], other_end: ['อื่นๆ (จบเรื่อง)', 'end'] };
 const outcome = (i) => RES[i.resolution]?.[1];
-const REQ_FILES = ['letter', 'quote', 'repair', 'photo', 'need', 'other'], PICS = { photo: 'รูปถ่ายสถานที่ติดตั้ง', need: 'รูปถ่ายหน้างานขณะปฏิบัติงาน' };
+const REQ_FILES = ['letter', 'plan', 'quote', 'repair', 'photo', 'need', 'other'], PICS = { photo: 'รูปถ่ายสถานที่ติดตั้ง', need: 'รูปถ่ายหน้างานขณะปฏิบัติงาน' };
 const now = () => new Date().toISOString();
 const today = () => new Date().toLocaleDateString('sv-SE');
 const isDate = (s) => /^\d{4}-\d\d-\d\d$/.test(s || '') && !isNaN(new Date(s)) && new Date(s).toISOString().startsWith(s);
@@ -126,6 +126,8 @@ function saveBody(id, b) {
   const items = b.items.map(cleanItem);
   const L = (v) => b.has_letter ? v : ''; // ไม่มีหนังสือภายใน ไม่เก็บเลขที่ วันที่ และเรื่อง
   need(!L(b.doc_date) || isDate(b.doc_date), 'วันที่หนังสือไม่ถูกต้อง');
+  need(['', 'in', 'out'].includes(b.plan || ''), 'กรุณาเลือกในแผนหรือนอกแผน');
+  run('UPDATE requests SET plan=? WHERE id=?', b.plan || '', id);
   run('UPDATE requests SET has_letter=?,doc_no=?,doc_date=?,title=?,reason=?,budget=?,location=?,phone=? WHERE id=?', b.has_letter ? 1 : 0, str(L(b.doc_no), 100), str(L(b.doc_date)), str(L(b.title), 300), str(b.reason), str(b.budget, 100), str(b.location, 500), str(b.phone, 50), id);
   saveNeed(id, b);
   run('DELETE FROM items WHERE request_id=?', id);
@@ -157,6 +159,8 @@ app.post('/api/requests/:id/submit', only('head'), (q, s) => {
   if (!r.has_letter && has1('letter')) p.push('แนบหนังสือภายในไว้ แต่ไม่ได้ติ๊กว่ามีหนังสือ ให้ติ๊กหรือลบไฟล์');
   for (const [k, l] of Object.entries(PICS)) if (!has1(k)) p.push(`ยังไม่ได้แนบ${l}`);
   if (e.items.some((i) => i.acquire === 'replace') && !has1('repair')) p.push('มีรายการทดแทน ต้องแนบใบงานช่าง');
+  if (!r.plan) p.push('ยังไม่ได้เลือกในแผนหรือนอกแผน');
+  if (r.plan === 'in' && !has1('plan')) p.push('อยู่ในแผน ต้องแนบเอกสารอนุมัติแผน');
   if (!e.items.length) p.push('ยังไม่มีรายการที่ขอ');
   e.items.forEach((i, n) => itemProblems(i, stdById.get(i.std_id)).forEach((x) => p.push(`รายการที่ ${n + 1}: ${x}`)));
   const dup = r.doc_no && get("SELECT req_no FROM requests WHERE doc_no=? AND id<>? AND status<>'draft'", r.doc_no, r.id);
@@ -231,8 +235,8 @@ function fullMeeting(id) {
   // ปิดประชุมแล้วใช้ฉบับที่บันทึกไว้ เพราะบางเรื่องอาจกลับเข้าประชุมครั้งถัดไป
   const agenda = m.agenda ? JSON.parse(m.agenda) : all('SELECT r.*,u.name requester FROM requests r JOIN users u ON u.id=r.requester_id WHERE meeting_id=? ORDER BY r.submitted_at', id).map((r) => ({ ...r, ...itemsOf(r.id) }));
   const cm = m.status === 'closed' ? all('SELECT * FROM users').map(pub).filter((u) => m.attendees.includes(u.id)) : members();
-  const cut = new Date(m.date + 'T00:00:00Z'); cut.setUTCDate(cut.getUTCDate() - LIMITS.agendaCutoffDays);
-  return { ...m, agenda, members: cm, quorum: Math.ceil(members().length / 2), cutoff: cut.toISOString().slice(0, 10) };
+  const cut = m.date && new Date(m.date + 'T00:00:00Z'); if (cut) cut.setUTCDate(cut.getUTCDate() - LIMITS.agendaCutoffDays);
+  return { ...m, agenda, members: cm, quorum: Math.ceil(members().length / 2), cutoff: cut ? cut.toISOString().slice(0, 10) : '' };
 }
 app.get('/api/meetings', seeMeetings, (q, s) => s.json(all('SELECT id,no,fy,date,time,place,status,COALESCE(json_array_length(agenda),(SELECT COUNT(*) FROM requests r WHERE r.meeting_id=m.id)) n FROM meetings m ORDER BY date DESC')));
 app.get('/api/meetings/:id', seeMeetings, (q, s) => s.json(fullMeeting(q.params.id)));
@@ -258,6 +262,12 @@ app.put('/api/meetings/:id', only('secretary'), (q, s) => {
   });
   s.json(fullMeeting(m.id));
 });
+// การประชุมที่นำเข้าย้อนหลังโดยไม่ทราบวัน ใส่วันได้ครั้งเดียว
+app.put('/api/meetings/:id/date', only('secretary'), (q, s) => {
+  const m = meeting(q.params.id), d = str(q.body?.date); need(!m.date, 'การประชุมนี้มีวันที่แล้ว', 409);
+  need(isDate(d) && d <= today(), 'กรุณาใส่วันประชุม และต้องไม่เกินวันนี้'); need(fiscalYear(d) === m.fy, `วันประชุมต้องอยู่ในปีงบประมาณ ${m.fy}`);
+  run('UPDATE meetings SET date=? WHERE id=?', d, m.id); s.json(fullMeeting(m.id));
+});
 app.post('/api/meetings/:id/agenda', only('secretary'), (q, s) => {
   const m = openMeeting(q.params.id), r = get('SELECT * FROM requests WHERE id=?', q.body?.request_id); need(r, 'ไม่พบคำขอ', 404);
   tx(() => {
@@ -272,7 +282,7 @@ app.post('/api/meetings/:id/agenda', only('secretary'), (q, s) => {
 // แยกรายการที่รอข้อมูลเป็นคำขอลูก รายการที่เห็นชอบแล้วจึงเดินต่อได้
 function splitOff(r, items) {
   const root = r.root_id || r.id, base = get('SELECT req_no FROM requests WHERE id=?', root).req_no, k = get('SELECT COUNT(*) n FROM requests WHERE root_id=?', root).n + 2;
-  const cols = 'requester_id,dept,doc_no,doc_date,title,reason,budget,location,phone,round,meeting_id,created_at,submitted_at,staff_count,pc_count,printer_count,workload,has_letter';
+  const cols = 'requester_id,dept,doc_no,doc_date,title,reason,budget,location,phone,round,meeting_id,created_at,submitted_at,staff_count,pc_count,printer_count,workload,has_letter,plan,source,source_note';
   const id = run(`INSERT INTO requests(req_no,root_id,status,${cols}) SELECT ?,?,'info',${cols} FROM requests WHERE id=?`, `${base}-${k}`, root, r.id).lastInsertRowid;
   for (const i of items) run('UPDATE items SET request_id=? WHERE id=?', id, i.id);
   run('INSERT INTO files(request_id,kind,name,stored,size,user_id,at) SELECT ?,kind,name,stored,size,user_id,at FROM files WHERE request_id=? ORDER BY id', id, r.id);

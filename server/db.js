@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS refs(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, titl
 
 // คอลัมน์ที่เพิ่มภายหลัง (ฐานข้อมูลเดิมใช้ต่อได้)
 for (const [t, c, d] of [['requests', 'staff_count', 'INTEGER'], ['requests', 'pc_count', 'INTEGER'], ['requests', 'printer_count', 'INTEGER'], ['requests', 'workload', "TEXT DEFAULT ''"],
-  ['requests', 'root_id', 'INTEGER'], ['requests', 'dir_no', "TEXT DEFAULT ''"], ['requests', 'dir_date', 'TEXT'], ['requests', 'has_letter', 'INTEGER DEFAULT 1'], ['items', 'approved_qty', 'INTEGER'], ['meetings', 'agenda', 'TEXT']])
+  ['requests', 'root_id', 'INTEGER'], ['requests', 'dir_no', "TEXT DEFAULT ''"], ['requests', 'dir_date', 'TEXT'], ['requests', 'has_letter', 'INTEGER DEFAULT 1'], ['requests', 'plan', "TEXT DEFAULT ''"], ['requests', 'source', "TEXT DEFAULT ''"], ['requests', 'source_note', "TEXT DEFAULT ''"], ['items', 'approved_qty', 'INTEGER'], ['meetings', 'agenda', 'TEXT']])
   if (!db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`);
 // ขั้นตอนเดิมหลังมติ (ลงนาม จัดหา ตรวจรับ ฯลฯ) ยุบเหลือ มีมติแล้ว หรือ ไม่ต้องผ่านคณะกรรมการ
 db.exec("UPDATE requests SET status=CASE WHEN meeting_id IS NULL AND status<>'rejected' THEN 'direct' ELSE 'decided' END WHERE status IN ('sign','forward','director','procure','received','installed','done','rejected')");
