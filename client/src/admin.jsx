@@ -1,11 +1,6 @@
 import { useEffect, useState } from 'react';
-import { api, useApp, useAct, baht, ROLE, Field } from './lib.jsx';
+import { api, useApp, useAct, ROLE, Field } from './lib.jsx';
 
-export function Standards() {
-  const { ref } = useApp(), [q, setQ] = useState('');
-  return <><div className="head"><div><h1>เกณฑ์ราคากลาง</h1><p className="muted">กระทรวงดิจิทัลฯ ประกาศ 14 ตุลาคม 2569 ราคารวม VAT และค่าติดตั้งแล้ว</p></div><input type="search" aria-label="ค้นหา" placeholder="ค้นหารายการ" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-    <div className="scroll"><table><thead><tr><th>ข้อ</th><th>รายการ</th><th className="num">ราคา</th></tr></thead><tbody>{ref.standards.filter((s) => s.name.toLowerCase().includes(q.toLowerCase())).map((s) => <tr key={s.id}><td>{s.id}</td><td>{s.spec ? <details><summary>{s.name}</summary><pre>{s.spec}</pre></details> : s.name}</td><td className="num">{baht(s.price)} {s.unit}</td></tr>)}</tbody></table></div></>;
-}
 export function Users() {
   const { ref, user } = useApp(), [rows, setRows] = useState([]), [e, setE] = useState(null), { act, busy, Err, setErr } = useAct();
   useEffect(() => { act(async () => setRows(await api('GET', '/users'))); }, []);

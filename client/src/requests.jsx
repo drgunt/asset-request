@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import garuda from './garuda.png';
-import { docName, titleOf, routeOf, CLOSED, api, useApp, useAct, baht, thDate, thTime, STATUS, LEVEL, MATCH, resolText, ACQ, FILEKIND, Tag, Field } from './lib.jsx';
+import { docName, titleOf, routeOf, meetText, openRounds, today, CLOSED, api, useApp, useAct, baht, thDate, thTime, STATUS, LEVEL, MATCH, resolText, ACQ, FILEKIND, Tag, Field } from './lib.jsx';
 
 export function RequestList() {
   const { has, go } = useApp(), [rows, setRows] = useState(null), [f, setF] = useState('todo'), [q, setQ] = useState(''), { act, Err } = useAct();
@@ -95,29 +95,35 @@ function Cover({ r }) {
 }
 
 // staff = เปิดจากหน้าคณะทำงาน จึงเลือกผลได้ ถ้าเปิดจากหน้าคำขอ ดูได้อย่างเดียว ยกเว้นงานของผู้ขอเอง
-export function RequestView({ id, staff }) {
-  const { user, has, go, ref } = useApp(), [r, setR] = useState(null), [c, setC] = useState(''), [nd, setNd] = useState({}), { act, busy, Err } = useAct();
-  useEffect(() => { act(async () => { const x = await api('GET', '/requests/' + id); setR(x); setNd({ staff_count: x.staff_count, pc_count: x.pc_count, printer_count: x.printer_count, workload: x.workload }); }); }, [id]);
+// pop = อยู่ใน pop up, view = ดูอย่างเดียว
+export function RequestView({ id, staff, pop, view }) {
+  const { user, has, go, ref } = useApp(), [r, setR] = useState(null), [c, setC] = useState(''), [nd, setNd] = useState({}), [rounds, setRounds] = useState([]), [picked, setPicked] = useState(null), { act, busy, Err } = useAct();
+  useEffect(() => { act(async () => { const x = await api('GET', '/requests/' + id); setR(x); setNd({ staff_count: x.staff_count, pc_count: x.pc_count, printer_count: x.printer_count, workload: x.workload }); if (staff && has('wg')) setRounds(openRounds(await api('GET', '/meetings'))); }); }, [id]);
   if (!r) return Err;
   const std = ref.limits.useStandard;
   const post = (u, b) => act(async () => { setR(await api('POST', `/requests/${id}/${u}`, b)); setC(''); });
-  const own = r.requester_id === user.id && !staff, never = !r.rounds.length;
+  const own = r.requester_id === user.id && !staff;
   const comment = (l) => <Field label={l} wide><textarea rows={2} value={c} onChange={(e) => setC(e.target.value)} /></Field>;
   let box = null;
   if (r.canEdit && !staff) box = <><h2>{r.status === 'returned' ? 'คณะทำงานขอให้แก้ไข' : 'ฉบับร่าง'}</h2>{r.status === 'returned' && <p>{r.logs.find((l) => l.action === 'คณะทำงานส่งกลับแก้ไข')?.note}</p>}<div className="btns"><button className="primary" onClick={() => go(`r/${id}/edit`)}>แก้ไขและส่ง</button>{r.status === 'draft' && <button disabled={busy} onClick={() => confirm('ลบฉบับร่างนี้ใช่หรือไม่ ลบแล้วกู้คืนไม่ได้') && act(async () => { await api('DELETE', '/requests/' + id); go(''); })}>ลบร่าง</button>}</div></>;
-  else if (staff && has('wg') && never && ['wg', 'direct', 'queue'].includes(r.status)) {
-    const send = (to, ask) => (!ask || confirm(ask)) && post('decide', { to, comment: c }), rule = r.ruleLevel !== 'none';
-    box = <>{r.status === 'wg' ? <><h2>เลือกผลการพิจารณา</h2><p>ตามระเบียบ: {rule ? `ต้องเข้าคณะกรรมการ (${LEVEL[r.ruleLevel]})` : 'ไม่ต้องเข้าคณะกรรมการ'}</p></> : <><h2>เลือกแล้ว: {routeOf(r)[0]}</h2><p className="muted">เปลี่ยนได้จนกว่าจะบรรจุเข้าวาระประชุม</p></>}{comment('ความเห็น (ต้องใส่เมื่อส่งกลับ)')}<div className="btns">
-      {r.status !== 'direct' && <button className={rule ? '' : 'primary'} disabled={busy} onClick={() => send('direct', rule && 'ตามระเบียบเรื่องนี้ต้องเข้าคณะกรรมการ ยืนยันว่าไม่ต้องผ่านคณะกรรมการใช่หรือไม่')}>ไม่ต้องผ่านคณะกรรมการ</button>}
-      {r.status !== 'queue' && <button className={rule || r.status === 'direct' ? 'primary' : ''} disabled={busy} onClick={() => send('committee')}>ผ่านคณะกรรมการ</button>}
-      <button disabled={busy} onClick={() => send('return')}>ส่งกลับผู้ขอ</button>{r.status === 'queue' && has('secretary') && <a className="btn" href="#/meetings">เลือกรอบประชุม</a>}</div></>;
+  else if (staff && has('wg') && ['wg', 'direct', 'queue', 'agenda'].includes(r.status) && !(r.status === 'agenda' && r.items.some((i) => i.resolution))) {
+    const send = (to, ask) => (!ask || confirm(ask)) && post('decide', { to, comment: c, meeting_id: to === 'committee' && meet ? Number(meet) : null }).then(() => setPicked(null)), inC = ['queue', 'agenda'].includes(r.status), cur = r.status === 'agenda' ? String(r.meeting_id) : '';
+    const next = rounds.find((m) => m.date >= today()), meet = picked ?? (cur || String(next?.id ?? '')), rule = r.ruleLevel !== 'none';
+    box = <>{r.status === 'wg' ? <><h2>เลือกผลการพิจารณา</h2><p>ตามระเบียบ: {rule ? `ต้องเข้าคณะกรรมการ (${LEVEL[r.ruleLevel]})` : 'ไม่ต้องเข้าคณะกรรมการ'}</p></> : <><h2>เลือกแล้ว: {routeOf(r)[0]}{cur && ` ${meetText(r.meeting)}`}</h2><p className="muted">{r.met ? 'เรื่องนี้เคยเข้าประชุมแล้ว เลือกได้เฉพาะรอบประชุม' : 'เปลี่ยนได้จนกว่าเลขานุการเริ่มลงมติ'}</p></>}
+      <div className="pickmeet"><Field label="รอบประชุม"><select value={meet} disabled={busy} onChange={(e) => setPicked(e.target.value)}>{rounds.map((m) => <option key={m.id} value={m.id}>{meetText(m)}{m.id === next?.id ? ' (รอบถัดไป)' : m.date < today() ? ' (เลยวันแล้ว)' : ''}</option>)}<option value="">ยังไม่เลือกรอบ</option></select></Field>
+        <button className={(rule || inC) && meet !== cur ? 'primary' : ''} disabled={busy || (inC && meet === cur)} onClick={() => send('committee')}>{!inC ? 'ส่งเข้าคณะกรรมการ' : cur ? 'เปลี่ยนรอบประชุม' : 'บรรจุวาระ'}</button></div>
+      {!rounds.length && <p className="muted">ยังไม่มีรอบประชุมที่กำหนดไว้ ส่งไปรอก่อนได้ เลขานุการบรรจุวาระภายหลัง</p>}
+      {!r.met && <>{comment('ความเห็น (ต้องใส่เมื่อส่งกลับ)')}<div className="btns">
+        {r.status !== 'direct' && <button className={r.status === 'wg' && !rule ? 'primary' : ''} disabled={busy} onClick={() => send('direct', rule && 'ตามระเบียบเรื่องนี้ต้องเข้าคณะกรรมการ ยืนยันว่าไม่ต้องผ่านคณะกรรมการใช่หรือไม่')}>ไม่ต้องผ่านคณะกรรมการ</button>}
+        <button disabled={busy} onClick={() => send('return')}>ส่งกลับผู้ขอ</button></div></>}</>;
   }
   else if (staff && r.status === 'queue' && has('secretary')) box = <><h2>รอเข้ารอบประชุม</h2><a className="btn" href="#/meetings">เลือกรอบประชุม</a></>;
   else if (r.status === 'amend' && own) box = <><h2>แก้ไขตามมติที่ประชุม</h2>{comment('แก้ไขอะไรแล้วบ้าง')}<button className="primary" disabled={busy} onClick={() => post('amend', { comment: c })}>ยืนยันว่าแก้ไขแล้ว</button></>;
   else if (r.status === 'info' && own) box = <><h2>ที่ประชุมขอข้อมูลเพิ่มเติม</h2><ul>{r.items.filter((i) => i.need).map((i) => <li key={i.id}>{i.name}: {i.resolution_note}</li>)}</ul><NeedFields v={nd} set={(p) => setNd((o) => ({ ...o, ...p }))} />
     <Uploads kinds={['photo', 'need', 'repair', 'quote', 'other']} files={r.files.filter((f) => f.at > r.meeting.closed_at)} busy={busy} onPick={(k, fs) => act(() => sendFiles(id, k, fs, setR))} />{comment('ส่งข้อมูลอะไรเพิ่ม')}<div className="btns"><button className="primary" disabled={busy} onClick={() => post('info', { ...nd, comment: c })}>ส่งข้อมูลและรอเข้าวาระครั้งถัดไป</button></div></>;
-  return <div className="rv"><Cover r={r} /><div className="sheet"><p className="printonly doc">ใบสรุปรายการขอครุภัณฑ์คอมพิวเตอร์ โรงพยาบาลพุทธชินราช พิษณุโลก</p><div className="head"><div><h1>{titleOf(r)}</h1><p className="muted">{r.req_no} · {r.dept} · {r.requester}</p></div><div className="btns noprint"><Tag v={STATUS[r.status]} /></div></div>{Err}
-    <div className="btns noprint prints"><span className="muted">พิมพ์</span><button onClick={() => printAs('cover')}>ใบปะหน้า</button><button onClick={() => printAs('list')}>ใบสรุปรายการ</button><button onClick={() => printAs('both')}>ทั้งสองใบ</button></div>
+  if (view) box = null;
+  return <div className="rv">{!pop && <Cover r={r} />}<div className="sheet"><p className="printonly doc">ใบสรุปรายการขอครุภัณฑ์คอมพิวเตอร์ โรงพยาบาลพุทธชินราช พิษณุโลก</p><div className="head"><div><h1>{titleOf(r)}</h1><p className="muted">{r.req_no} · {r.dept} · {r.requester}</p></div><div className="btns noprint"><Tag v={STATUS[r.status]} /></div></div>{Err}
+    {pop ? <p className="prints"><a href={'#/w/' + id}>เปิดเต็มหน้าเพื่อพิมพ์</a></p> : <div className="btns noprint prints"><span className="muted">พิมพ์</span><button onClick={() => printAs('cover')}>ใบปะหน้า</button><button onClick={() => printAs('list')}>ใบสรุปรายการ</button><button onClick={() => printAs('both')}>ทั้งสองใบ</button></div>}
     {box && <section className="card do noprint">{box}</section>}
     <section className="card"><dl>{!!r.has_letter && <><dt>เลขที่หนังสือ</dt><dd>{r.doc_no || '-'} ลงวันที่ {thDate(r.doc_date)}</dd></>}<dt>เหตุผลความจำเป็น</dt><dd>{r.reason || '-'}</dd>{(r.workload || COUNTS.some(([k]) => r[k] != null)) && <><dt>ข้อมูลความจำเป็น</dt><dd><NeedInfo r={r} /></dd></>}<dt>สถานที่ติดตั้ง</dt><dd>{r.location || '-'}</dd>{r.budget && <><dt>แหล่งเงิน</dt><dd>{r.budget}</dd></>}<dt>เบอร์ติดต่อ</dt><dd>{r.phone || '-'}</dd>
       <dt>เส้นทาง</dt><dd>{LEVEL[r.level]}</dd>{r.rounds.length > 0 && <><dt>การประชุม</dt><dd>{r.rounds.map((m) => `ครั้งที่ ${m.no}/${m.fy} วันที่ ${thDate(m.date)}`).join('\n')}</dd></>}{r.daysLeft !== null && <><dt>กำหนดพิจารณา</dt><dd>เหลือ {r.daysLeft} วัน จาก 60 วัน</dd></>}</dl></section>

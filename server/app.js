@@ -81,15 +81,15 @@ function roundMap() {
     for (const r of JSON.parse(m.agenda)) for (const i of r.items) byItem.set(i.id, [...(byItem.get(i.id) || []), { id: m.id, no: m.no, fy: m.fy, date: m.date }]);
   return byItem;
 }
-function roundsOf(id, map = roundMap()) {
+function roundsOf(id, map = roundMap(), closedOnly = false) {
   const seen = new Map(all('SELECT id FROM items WHERE request_id=?', id).flatMap((i) => map.get(i.id) || []).map((m) => [m.id, m]));
-  const cur = get('SELECT m.id,m.no,m.fy,m.date FROM requests r JOIN meetings m ON m.id=r.meeting_id WHERE r.id=?', id); if (cur) seen.set(cur.id, cur);
+  const cur = !closedOnly && get('SELECT m.id,m.no,m.fy,m.date FROM requests r JOIN meetings m ON m.id=r.meeting_id WHERE r.id=?', id); if (cur) seen.set(cur.id, cur);
   return [...seen.values()];
 }
 const due = (r) => r.submitted_at && ['wg', 'queue', 'agenda'].includes(r.status)
   ? LIMITS.considerDays - Math.floor((Date.now() - new Date(r.submitted_at)) / 864e5) : null;
 const full = (r, u) => ({
-  ...r, ...itemsOf(r.id), daysLeft: due(r), rounds: roundsOf(r.id),
+  ...r, ...itemsOf(r.id), daysLeft: due(r), rounds: roundsOf(r.id), met: roundsOf(r.id, undefined, true).length > 0,
   ruleLevel: evaluate(all('SELECT * FROM items WHERE request_id=?', r.id).map((i) => ({ ...i, need_override: null })), stdById).level, // ตามระเบียบล้วน ไม่นับผลที่คณะทำงานเลือก
   meeting: r.meeting_id ? get('SELECT id,no,fy,date,time,place,status,closed_at FROM meetings WHERE id=?', r.meeting_id) : null,
   files: all('SELECT f.id,f.kind,f.name,f.size,f.at,u.name by_name FROM files f JOIN users u ON u.id=f.user_id WHERE request_id=? ORDER BY f.id', r.id),
@@ -178,10 +178,13 @@ app.post('/api/requests/:id/files', express.raw({ type: () => true, limit: '20mb
 });
 app.get('/api/files/:id', (q, s) => {
   const f = get('SELECT * FROM files WHERE id=?', q.params.id); need(f, 'ไม่พบไฟล์', 404); load(f.request_id, q.user);
+  sendStored(s, f);
+});
+function sendStored(s, f) {
   const t = EXT[extname(f.stored)];
   s.set({ 'Content-Type': t, 'Content-Disposition': `${t.startsWith('application/octet') ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(f.name)}` });
   s.sendFile(f.stored, { root: FILES_DIR });
-});
+}
 app.delete('/api/requests/:id/files/:fid', only('head'), (q, s) => {
   const o = load(q.params.id, q.user), r = o.status === 'info' && o.requester_id === q.user.id ? o : mine(q);
   const f = get('SELECT * FROM files WHERE id=? AND request_id=?', q.params.fid, r.id); need(f, 'ไม่พบไฟล์', 404);
@@ -192,17 +195,28 @@ app.delete('/api/requests/:id/files/:fid', only('head'), (q, s) => {
 
 // ---- คณะทำงาน ----
 const inState = (q, ...st) => { const r = load(q.params.id, q.user); need(st.includes(r.status), 'สถานะคำขอเปลี่ยนไปแล้ว กรุณาเปิดหน้านี้ใหม่', 409); return r; };
-// เลือกผล: direct ไม่ต้องผ่านคณะกรรมการ, committee ผ่านคณะกรรมการ, return ส่งกลับผู้ขอ เปลี่ยนผลได้จนกว่าจะบรรจุวาระ
+// บรรจุเข้าวาระ หรือย้ายรอบ / นำออก (m = null) มติที่กรอกค้างไว้ถูกล้าง
+function setAgenda(r, m, u) {
+  const from = r.meeting_id && r.status === 'agenda' ? get('SELECT no,fy FROM meetings WHERE id=?', r.meeting_id) : null, name = (x) => `ครั้งที่ ${x.no}/${x.fy}`;
+  run('UPDATE requests SET meeting_id=?,status=? WHERE id=?', m?.id ?? null, m ? 'agenda' : 'queue', r.id);
+  run("UPDATE items SET resolution=NULL,resolution_note='',approved_qty=NULL WHERE request_id=?", r.id);
+  if (from && m) log(r.id, u, 'เลื่อนวาระประชุม', `จาก${name(from)} ไป${name(m)}`); else if (m) log(r.id, u, 'บรรจุเข้าวาระประชุม', name(m)); else if (from) log(r.id, u, 'นำออกจากวาระ', name(from));
+}
+// เลือกผล: direct ไม่ต้องผ่านคณะกรรมการ, committee ส่งเข้าคณะกรรมการ (ระบุ meeting_id แล้วบรรจุวาระทันที), return ส่งกลับผู้ขอ
+// เปลี่ยนผลหรือรอบได้จนกว่าเลขานุการเริ่มลงมติ เรื่องที่เคยเข้าประชุมแล้วเลือกได้แค่รอบประชุม
 app.post('/api/requests/:id/decide', only('wg'), (q, s) => {
-  const r = inState(q, 'wg', 'direct', 'queue'), c = str(q.body?.comment), to = q.body?.to;
-  need(['direct', 'committee', 'return'].includes(to), 'กรุณาเลือกผลการพิจารณา'); need(!roundsOf(r.id).length, 'เรื่องนี้เข้าประชุมแล้ว เปลี่ยนผลไม่ได้', 409);
+  const r = inState(q, 'wg', 'direct', 'queue', 'agenda'), c = str(q.body?.comment), to = q.body?.to;
+  need(['direct', 'committee', 'return'].includes(to), 'กรุณาเลือกผลการพิจารณา'); const met = roundsOf(r.id, undefined, true).length > 0;
+  need(!met || to === 'committee', 'เรื่องนี้เข้าประชุมแล้ว เลือกได้เฉพาะรอบประชุม', 409);
+  need(r.status !== 'agenda' || !get('SELECT 1 x FROM items WHERE request_id=? AND resolution IS NOT NULL', r.id), 'เลขานุการเริ่มลงมติเรื่องนี้แล้ว ให้เลื่อนวาระจากหน้าการประชุม', 409);
+  const m = to === 'committee' && q.body.meeting_id ? openMeeting(q.body.meeting_id) : null; need(!m || r.status !== 'agenda' || m.id !== r.meeting_id, 'เรื่องนี้อยู่ในรอบประชุมนี้แล้ว', 409);
   need(to !== 'return' || c, 'ต้องระบุเรื่องที่ให้แก้ไข');
   tx(() => {
-    const set = (v) => run('UPDATE items SET need_override=? WHERE request_id=?', v, r.id);
-    set(null); const rule = itemsOf(r.id).level !== 'none';
-    if (to === 'direct') set(0); else if (to === 'committee' && !rule) set(1);
-    run('UPDATE requests SET status=? WHERE id=?', { direct: 'direct', committee: 'queue', return: 'returned' }[to], r.id);
-    log(r.id, q.user, { direct: 'คณะทำงาน: ไม่ต้องผ่านคณะกรรมการ', committee: 'คณะทำงาน: ผ่านคณะกรรมการ', return: 'คณะทำงานส่งกลับแก้ไข' }[to], [c, to === 'direct' && rule && 'ตามระเบียบเรื่องนี้ต้องเข้าคณะกรรมการ'].filter(Boolean).join('\n'));
+    const set = (v) => run('UPDATE items SET need_override=? WHERE request_id=?', v, r.id), again = to === 'committee' && ['queue', 'agenda'].includes(r.status);
+    let rule; if (!met) { set(null); rule = itemsOf(r.id).level !== 'none'; if (to === 'direct') set(0); else if (to === 'committee' && !rule) set(1); }
+    if (to !== 'committee') run('UPDATE requests SET status=?,meeting_id=NULL WHERE id=?', to === 'direct' ? 'direct' : 'returned', r.id);
+    if (!again || c) log(r.id, q.user, { direct: 'คณะทำงาน: ไม่ต้องผ่านคณะกรรมการ', committee: 'คณะทำงาน: ส่งเข้าคณะกรรมการ', return: 'คณะทำงานส่งกลับแก้ไข' }[to], [c, to === 'direct' && rule && 'ตามระเบียบเรื่องนี้ต้องเข้าคณะกรรมการ'].filter(Boolean).join('\n'));
+    if (to === 'committee') setAgenda(r, m, q.user);
   });
   s.json(full(load(r.id, q.user), q.user));
 });
@@ -247,14 +261,11 @@ app.put('/api/meetings/:id', only('secretary'), (q, s) => {
 app.post('/api/meetings/:id/agenda', only('secretary'), (q, s) => {
   const m = openMeeting(q.params.id), r = get('SELECT * FROM requests WHERE id=?', q.body?.request_id); need(r, 'ไม่พบคำขอ', 404);
   tx(() => {
-    if (q.body.remove) {
+    if (q.body.remove || q.body.move_to) {
       need(r.meeting_id === m.id && r.status === 'agenda', 'คำขอไม่ได้อยู่ในวาระนี้', 409);
-      run("UPDATE requests SET meeting_id=NULL,status='queue' WHERE id=?", r.id); run("UPDATE items SET resolution=NULL,resolution_note='',approved_qty=NULL WHERE request_id=?", r.id);
-      log(r.id, q.user, 'นำออกจากวาระ', `ครั้งที่ ${m.no}/${m.fy}`);
-    } else {
-      need(r.status === 'queue', 'คำขอนี้ไม่ได้รอเข้าวาระ', 409);
-      run("UPDATE requests SET meeting_id=?,status='agenda' WHERE id=?", m.id, r.id); log(r.id, q.user, 'บรรจุเข้าวาระประชุม', `ครั้งที่ ${m.no}/${m.fy}`);
-    }
+      const to = q.body.move_to ? openMeeting(q.body.move_to) : null; need(to?.id !== m.id, 'กรุณาเลือกรอบประชุมอื่น');
+      setAgenda(r, to, q.user);
+    } else { need(r.status === 'queue', 'คำขอนี้ไม่ได้รอเข้าวาระ', 409); setAgenda(r, m, q.user); }
   });
   s.json(fullMeeting(m.id));
 });
@@ -303,6 +314,23 @@ app.post('/api/requests/:id/info', only('head'), (q, s) => {
   });
   s.json(full(load(r.id, q.user), q.user));
 });
+// ---- หนังสืออ้างอิง: ผู้ดูแลระบบเพิ่มและลบ ทุกคนที่เข้าระบบอ่านได้ ----
+const REF_KINDS = ['notice', 'doc', 'image'];
+const refList = () => all('SELECT id,kind,title,name,size,at FROM refs ORDER BY id DESC');
+const refOf = (id) => { const f = get('SELECT * FROM refs WHERE id=?', id); need(f, 'ไม่พบเอกสาร', 404); return f; };
+app.get('/api/refs', (q, s) => s.json(refList()));
+app.get('/api/refs/:id/file', (q, s) => sendStored(s, refOf(q.params.id)));
+app.post('/api/refs', only('admin'), express.raw({ type: () => true, limit: '20mb' }), (q, s) => {
+  const kind = str(q.query.kind), title = str(q.query.title, 200), name = str(q.query.name, 200).replace(/[\\/\r\n]/g, '_'), ext = extname(name).toLowerCase();
+  need(REF_KINDS.includes(kind), 'ประเภทไม่ถูกต้อง'); need(title, 'ยังไม่ได้ตั้งชื่อ');
+  need(EXT[ext], 'รองรับไฟล์ PDF, JPG, PNG, DOCX, XLSX'); need(kind !== 'image' || EXT[ext].startsWith('image/'), 'ประเภทรูปภาพ ต้องเป็นไฟล์ JPG หรือ PNG'); need(Buffer.isBuffer(q.body) && q.body.length, 'ไฟล์ว่าง');
+  const stored = randomUUID() + ext; writeFileSync(join(FILES_DIR, stored), q.body);
+  run('INSERT INTO refs(kind,title,name,stored,size,user_id,at) VALUES(?,?,?,?,?,?,?)', kind, title, name, stored, q.body.length, q.user.id, now()); s.json(refList());
+});
+app.delete('/api/refs/:id', only('admin'), (q, s) => {
+  const f = refOf(q.params.id); run('DELETE FROM refs WHERE id=?', f.id); if (existsSync(join(FILES_DIR, f.stored))) unlinkSync(join(FILES_DIR, f.stored)); s.json(refList());
+});
+
 // ---- ผู้ใช้ ----
 const mask = (c) => `${c[0]}-xxxx-xxxxx-${c.slice(10, 12)}-${c[12]}`;
 const userList = () => all('SELECT * FROM users ORDER BY id').map((u) => ({ ...pub(u), cid: mask(u.cid), demo: u.cid[0] === '0' }));

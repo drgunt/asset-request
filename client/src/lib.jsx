@@ -23,10 +23,19 @@ export const FILEKIND = { letter: 'หนังสือภายใน', quote:
 export const docName = (r) => r.doc_no || r.req_no;
 export const titleOf = (r) => r.title || (r.itemNames || r.items.map((i) => i.name)).filter(Boolean).join(', ') || 'คำขอ';
 // คำแนะนำตามระเบียบก่อนคณะทำงานเลือก หลังเลือกแล้วคือผลที่เลือก
-export const routeOf = (r) => r.level === 'none' ? ['ไม่ต้องผ่านคณะกรรมการ', 'green'] : ['ผ่านคณะกรรมการ', 'blue'];
+export const routeOf = (r) => r.level === 'none' ? ['ไม่ต้องผ่านคณะกรรมการ', 'green'] : ['ส่งเข้าคณะกรรมการ', 'blue'];
 export const roundText = (r) => r.rounds.map((m) => `${m.no}/${m.fy}`).join(', ');
+export const meetText = (m) => `ครั้งที่ ${m.no}/${m.fy} วันที่ ${thDate(m.date)}`;
+export const today = () => new Date().toLocaleDateString('sv-SE');
+// รอบประชุมที่ยังไม่ปิด เรียงจากรอบที่ใกล้ที่สุด รอบที่เลยวันแล้วอยู่ท้าย
+export const openRounds = (ms) => ms.filter((m) => m.status === 'planned').sort((a, b) => (a.date < today()) - (b.date < today()) || a.date.localeCompare(b.date));
 export const CLOSED = ['draft', 'direct', 'decided'];
 export const ROLE = { head: 'หัวหน้างาน (ผู้ขอ)', wg: 'คณะทำงาน', secretary: 'เลขานุการ', committee: 'กรรมการ', admin: 'ผู้ดูแลระบบ' };
+// ลิงก์คำขอเปิดเป็น pop up (กด Ctrl หรือปุ่มกลางเพื่อเปิดเต็มหน้าในแท็บใหม่)
+export function Peek({ id, view, onClose, className, children }) {
+  const { peek } = useApp();
+  return <a className={className} href={'#/w/' + id} aria-haspopup="dialog" onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); peek({ id, view, onClose }); }}>{children}</a>;
+}
 export const Tag = ({ v }) => v?.[1] ? <span className={'tag ' + v[1]}>{v[0]}</span> : <span>{v?.[0]}</span>;
 export const Field = ({ label, children, wide }) => <label className={'field' + (wide ? ' wide' : '')}><span>{label}</span>{children}</label>;
 export function useAct() {
