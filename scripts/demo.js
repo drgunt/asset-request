@@ -11,8 +11,8 @@ const [a, b, sec, ...wg] = await Promise.all([1001, 1002, 3001, 2001, 2002, 2003
 if ((await sec('GET', '/requests')).some((r) => r.doc_no.startsWith('ตัวอย่าง'))) { console.log('มีข้อมูลตัวอย่างแล้ว'); process.exit(); }
 const { standards } = await a('GET', '/ref'), std = (id, qty, o) => { const s = standards.find((x) => x.id === id); return { category: 'hw', std_id: id, name: s.name, spec: s.spec, price: s.price, qty, unit: 'เครื่อง', ...o }; };
 async function send(h, no, title, location, items, votes) {
-  const r = await h('POST', '/requests', { doc_no: `ตัวอย่าง 0033/${no}`, doc_date: '2026-12-15', title, reason: 'ข้อมูลตัวอย่างสำหรับทดลองใช้ระบบ', location, phone: '34404', budget: 'เงินบำรุง', items });
-  for (const k of ['letter', 'quote', 'repair']) await h('POST', `/requests/${r.id}/files?kind=${k}&name=${k}.png`, null, png);
+  const r = await h('POST', '/requests', { has_letter: true, doc_no: `ตัวอย่าง 0033/${no}`, doc_date: '2026-12-15', title, reason: 'ข้อมูลตัวอย่างสำหรับทดลองใช้ระบบ', location, phone: '34404', budget: 'เงินบำรุง', items });
+  for (const k of ['letter', 'quote', 'repair', 'photo', 'need']) await h('POST', `/requests/${r.id}/files?kind=${k}&name=${k}.png`, null, png);
   await h('POST', `/requests/${r.id}/submit`); for (const w of wg.slice(0, votes)) await w('POST', `/requests/${r.id}/review`, {});
 }
 await send(a, 101, 'ขอคอมพิวเตอร์และเครื่องพิมพ์ทดแทน', 'อาคารผู้ป่วยนอก ชั้น 1', [std(4, 5, { acquire: 'replace', old_asset_no: 'ตย-001 ถึง 005', old_year: 2560 }), std(43, 2), std(60, 5)], 3);

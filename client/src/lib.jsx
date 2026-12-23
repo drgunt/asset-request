@@ -19,7 +19,10 @@ export const MATCH = { match: ['ตรงเกณฑ์', 'green'], nomatch: ['
 export const RESOL = { approve: 'เห็นชอบในหลักการ', revise: 'เห็นชอบในหลักการและขอให้แก้ไข', reject: 'ไม่เห็นชอบในหลักการ', info: 'รอข้อมูลเพิ่มเติม', other_go: 'อื่นๆ (ดำเนินการต่อ)', other_end: 'อื่นๆ (จบเรื่อง)' };
 export const resolText = (i) => RESOL[i.resolution] + (i.approved_qty ? ` ${i.approved_qty} ${i.unit}` : '');
 export const ACQ = { new: 'จัดหาใหม่ (ไม่เคยมี)', expand: 'เพิ่มจำนวน (มีใช้อยู่แล้ว)', replace: 'ทดแทนของเดิม' };
-export const FILEKIND = { letter: 'หนังสือภายใน', quote: 'ใบเสนอราคา', repair: 'ใบงานช่าง', photo: 'รูปถ่ายหน้างาน', need: 'ข้อมูลความจำเป็น / ภาระงาน', other: 'เอกสารอื่น', signed: 'แบบรายงานที่ลงนามแล้ว' };
+export const FILEKIND = { letter: 'หนังสือภายใน', quote: 'ใบเสนอราคา', repair: 'ใบงานช่าง', photo: 'รูปถ่ายสถานที่ติดตั้ง', need: 'รูปถ่ายหน้างานขณะปฏิบัติงาน', other: 'อื่นๆ เช่น ใบสรุปประชุม ใบคำสั่งการ', signed: 'แบบรายงานที่ลงนามแล้ว' };
+// คำขอที่ไม่มีหนังสือภายใน ใช้เลขคำขอและชื่อรายการแทน
+export const docName = (r) => r.doc_no || r.req_no;
+export const titleOf = (r) => r.title || (r.itemNames || r.items.map((i) => i.name)).filter(Boolean).join(', ') || 'คำขอ';
 export const ROLE = { head: 'หัวหน้างาน (ผู้ขอ)', wg: 'คณะทำงาน', secretary: 'เลขานุการ', committee: 'กรรมการ', admin: 'ผู้ดูแลระบบ' };
 export const Tag = ({ v }) => v?.[1] ? <span className={'tag ' + v[1]}>{v[0]}</span> : <span>{v?.[0]}</span>;
 export const Field = ({ label, children, wide }) => <label className={'field' + (wide ? ' wide' : '')}><span>{label}</span>{children}</label>;

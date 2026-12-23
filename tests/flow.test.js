@@ -17,18 +17,18 @@ async function login(n) {
   return async (method, url, body, raw) => { const x = await fetch(base + url, { method, headers: { Cookie, 'X-App': 'asset-request', 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw || (body && JSON.stringify(body)) }); return { s: x.status, b: await x.json() }; };
 }
 const item = (o = {}) => ({ category: 'net', std_id: 35, name: 'Access Point', spec_level: 'equal', qty: 2, unit: 'เครื่อง', price: 4500, ...o });
-const body = (doc, items) => ({ doc_no: doc, doc_date: '2026-12-01', title: 'ขออุปกรณ์', reason: 'จำเป็น', location: 'อาคาร 1', budget: 'เงินบำรุง', items });
+const body = (doc, items) => ({ has_letter: true, phone: '34404', doc_no: doc, doc_date: '2026-12-01', title: 'ขออุปกรณ์', reason: 'จำเป็น', location: 'อาคาร 1', budget: 'เงินบำรุง', items });
 async function submit(h, doc, items) {
   const { b } = await h('POST', '/requests', body(doc, items));
   await h('POST', `/requests/${b.id}/files?kind=letter&name=a.pdf`, null, Buffer.from('%PDF-1'));
-  await h('POST', `/requests/${b.id}/files?kind=quote&name=q.pdf`, null, Buffer.from('%PDF-1'));
+  for (const k of ['photo', 'need']) await h('POST', `/requests/${b.id}/files?kind=${k}&name=p.jpg`, null, Buffer.from('x'));
   const r = await h('POST', `/requests/${b.id}/submit`); assert.equal(r.s, 200, r.b.error); return b.id;
 }
 const approve = async (id) => { let r; for (const n of [2001, 2002, 2003]) r = await (await login(n))('POST', `/requests/${id}/review`, {}); return r.b; };
 
 test('กฎ: เส้นทางและวงเงิน', () => {
   const std = new Map([[1, { price: 1000 }]]);
-  const lv = (...i) => evaluate(i.map((x) => ({ category: 'hw', std_id: 1, spec_level: 'equal', qty: 1, price: 1000, ...x })), std).level;
+  const lv = (...i) => evaluate(i.map((x) => ({ category: 'hw', std_id: 1, spec_level: 'equal', qty: 1, price: 1000, ...x })), std, true).level;
   assert.equal(lv({ price: 700 }), 'hospital');
   assert.equal(lv({ qty: 5000 }), 'hospital'); assert.equal(lv({ qty: 5001 }), 'province');
   assert.equal(lv({ std_id: null, price: 1e6 }), 'hospital'); assert.equal(lv({ std_id: null, price: 1000001 }), 'province');
@@ -37,7 +37,7 @@ test('กฎ: เส้นทางและวงเงิน', () => {
   assert.equal(lv({ category: 'install' }), 'none'); assert.equal(lv({ category: 'install', need_override: 1 }), 'hospital');
   assert.equal(matchStd({ category: 'hw', spec_level: 'lower', price: 1 }, { price: 9 }), 'nomatch');
   assert.equal(matchStd({ category: 'hw', spec_level: 'higher', price: 9 }, { price: 9 }), 'match');
-  const rep = (y) => itemProblems({ category: 'hw', name: 'x', qty: 1, price: 1, spec_level: 'equal', acquire: 'replace', old_asset_no: '1', old_year: y }, { price: 9 }, 2569);
+  const rep = (y) => itemProblems({ category: 'hw', name: 'x', qty: 1, price: 1, spec_level: 'equal', acquire: 'replace', old_asset_no: '1', old_year: y }, { price: 9 }, 2569, true);
   assert.equal(rep(2562).length, 0); assert.equal(rep(2563).length, 1);
   assert.equal(fiscalYear('2026-09-30'), 2569); assert.equal(fiscalYear('2026-10-01'), 2570);
 });
@@ -67,7 +67,7 @@ test('flow เต็ม: หนังสือ 1 เลข หลายราย
 test('ไม่ต้องเข้ากรรมการ, เกินอำนาจ, แก้ไขตามมติ', async () => {
   const h = await login(1001), sec = await login(3001);
   assert.equal((await approve(await submit(h, 'พล 1/2', [item({ category: 'install', std_id: null, price: 0 })]))).status, 'procure');
-  const id = await submit(h, 'พล 1/3', [item({ std_id: null, price: 2e6, qty: 1, reason: 'ไม่มีในเกณฑ์' })]);
+  const id = await submit(h, 'พล 1/3', [item({ std_id: null, price: 6e6, qty: 1, reason: 'ไม่มีในเกณฑ์' })]);
   assert.equal((await approve(id)).level, 'province');
   const m = (await sec('POST', '/meetings', { date: '2026-02-15' })).b, a = (await sec('POST', `/meetings/${m.id}/agenda`, { request_id: id })).b.agenda[0];
   await sec('PUT', `/meetings/${m.id}`, { date: m.date, attendees: m.members.map((u) => u.id), resolutions: [{ id: a.items[0].id, resolution: 'revise', note: 'แก้สเปก' }] }); await sec('POST', `/meetings/${m.id}/close`);
@@ -79,7 +79,7 @@ test('ไม่ต้องเข้ากรรมการ, เกินอำ
 
 test('รอข้อมูลเพิ่มเติม: แยกรายการ รายงานเดิมไม่เปลี่ยน และกลับเข้าประชุมได้', async () => {
   const h = await login(1001), h2 = await login(1002), sec = await login(3001), pdf = Buffer.from('%PDF');
-  const id = await submit(h, 'พล 1/20', [item({ std_id: null, qty: 4, price: 200000, reason: 'ก' }), item({ name: 'เครื่องพิมพ์', std_id: null, price: 300000, qty: 1, reason: 'ข' }), item({ name: 'เช่า', qty: 1 })]);
+  const id = await submit(h, 'พล 1/20', [item({ std_id: null, qty: 4, price: 1300000, reason: 'ก' }), item({ name: 'เครื่องพิมพ์', std_id: null, price: 300000, qty: 1, reason: 'ข' }), item({ name: 'เช่า', qty: 1 })]);
   assert.equal((await approve(id)).level, 'province');
   const m = (await sec('POST', '/meetings', { date: '2026-03-15' })).b, its = (await sec('POST', `/meetings/${m.id}/agenda`, { request_id: id })).b.agenda[0].items;
   const vote = (x) => sec('PUT', `/meetings/${m.id}`, { date: m.date, attendees: m.members.map((u) => u.id), resolutions: x });
@@ -100,7 +100,7 @@ test('รอข้อมูลเพิ่มเติม: แยกรายก
   const was = (await sec('GET', `/meetings/${m.id}`)).b.agenda; assert.equal(was.length, 1); assert.equal(was[0].items[1].resolution, 'info');
 });
 
-test('รอข้อมูลทั้งเรื่องไม่แยกคำขอ, ผอ. ไม่อนุมัติ, ทดแทนต้องมีใบงานช่าง', async () => {
+test('รอข้อมูลทั้งเรื่องไม่แยกคำขอ, ผอ. ไม่อนุมัติ, ไม่มีหนังสือภายในก็ส่งได้', async () => {
   const h = await login(1001), sec = await login(3001), id = await submit(h, 'พล 1/21', [item()]); await approve(id);
   const m = (await sec('POST', '/meetings', { date: '2026-05-15' })).b, i = (await sec('POST', `/meetings/${m.id}/agenda`, { request_id: id })).b.agenda[0].items[0];
   await sec('PUT', `/meetings/${m.id}`, { date: m.date, attendees: m.members.map((u) => u.id), resolutions: [{ id: i.id, resolution: 'info', note: 'ก' }] }); await sec('POST', `/meetings/${m.id}/close`);
@@ -109,15 +109,19 @@ test('รอข้อมูลทั้งเรื่องไม่แยก�
   assert.equal((await sec('POST', `/requests/${b}/advance`, {})).s, 400);
   assert.equal((await sec('POST', `/requests/${b}/advance`, { decision: 'reject', note: 'งบไม่พอ' })).b.status, 'rejected');
   const r = (await h('POST', '/requests', body('พล 1/23', [item({ acquire: 'replace', old_asset_no: '1', old_year: 2560 })]))).b;
-  assert.match((await h('POST', `/requests/${r.id}/submit`)).b.error, /ใบงานช่าง/);
-  await h('POST', `/requests/${r.id}/files?kind=repair&name=j.png`, null, Buffer.from('x')); assert.doesNotMatch((await h('POST', `/requests/${r.id}/submit`)).b.error, /ใบงานช่าง/);
+  const up = (k, n) => h('POST', `/requests/${r.id}/files?kind=${k}&name=${n}`, null, Buffer.from('x'));
+  assert.equal((await up('photo', 'a.pdf')).s, 400); await up('photo', 'a.jpg'); await up('need', 'b.png');
+  const none = { ...body('พล 1/23', [item({ acquire: 'replace', old_asset_no: '1', old_year: 2560 })]), has_letter: false, budget: '', phone: '' };
+  await h('PUT', `/requests/${r.id}`, none); assert.equal((await h('POST', `/requests/${r.id}/submit`)).b.error, 'ยังไม่ได้ใส่เบอร์ติดต่อ');
+  await h('PUT', `/requests/${r.id}`, { ...none, phone: '1' }); const ok = await h('POST', `/requests/${r.id}/submit`);
+  assert.equal(ok.b.status, 'wg'); assert.equal(ok.b.doc_no + ok.b.doc_date + ok.b.title, '');
 });
 
 test('สิทธิ์และการตรวจข้อมูล', async () => {
   const h = await login(1001), h2 = await login(1002), wg = await login(2001);
   const { b } = await h('POST', '/requests', body('พล 1/1', [item({ price: 9999 })]));
   assert.equal((await h2('GET', `/requests/${b.id}`)).s, 404); assert.equal((await wg('GET', `/requests/${b.id}`)).s, 404);
-  const e = (await h('POST', `/requests/${b.id}/submit`)).b.error; for (const x of [/แนบหนังสือ/, /ใบเสนอราคา/, /ใช้แล้ว/, /ไม่ตรงเกณฑ์/]) assert.match(e, x);
+  const e = (await h('POST', `/requests/${b.id}/submit`)).b.error; for (const x of [/แนบหนังสือ/, /รูปถ่ายสถานที่ติดตั้ง/, /รูปถ่ายหน้างาน/, /ใช้แล้ว/]) assert.match(e, x);
   assert.equal((await wg('POST', '/requests', body('x', []))).s, 403); assert.equal((await h('GET', '/meetings')).s, 403); assert.equal((await h('GET', '/users')).s, 403);
   const id = await submit(h, 'พล 1/9', [item()]);
   assert.equal((await h('PUT', `/requests/${id}`, body('x', []))).s, 409);

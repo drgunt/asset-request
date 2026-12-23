@@ -11,7 +11,7 @@ const ROLES = ['admin', 'head', 'wg', 'secretary', 'committee'];
 // go = จัดหาต่อ, end = จบเรื่อง, info = รอผู้ขอส่งข้อมูลแล้วกลับเข้าวาระ
 const RES = { approve: ['เห็นชอบ', 'go'], revise: ['เห็นชอบและขอให้แก้ไข', 'go'], reject: ['ไม่เห็นชอบ', 'end'], info: ['รอข้อมูลเพิ่มเติม', 'info'], other_go: ['อื่นๆ (ดำเนินการต่อ)', 'go'], other_end: ['อื่นๆ (จบเรื่อง)', 'end'] };
 const outcome = (i) => RES[i.resolution]?.[1];
-const REQ_FILES = ['letter', 'quote', 'repair', 'photo', 'need', 'other'];
+const REQ_FILES = ['letter', 'quote', 'repair', 'photo', 'need', 'other'], PICS = { photo: 'รูปถ่ายสถานที่ติดตั้ง', need: 'รูปถ่ายหน้างานขณะปฏิบัติงาน' };
 const now = () => new Date().toISOString();
 const today = () => new Date().toLocaleDateString('sv-SE');
 const isDate = (s) => /^\d{4}-\d\d-\d\d$/.test(s || '') && !isNaN(new Date(s)) && new Date(s).toISOString().startsWith(s);
@@ -67,7 +67,7 @@ function itemsOf(id) {
   const e = evaluate(all('SELECT * FROM items WHERE request_id IN (SELECT b.id FROM requests a JOIN requests b ON COALESCE(b.root_id,b.id)=COALESCE(a.root_id,a.id) WHERE a.id=?) ORDER BY id', id), stdById);
   const items = e.items.filter((i) => i.request_id === Number(id)); if (items.length === e.items.length) return e;
   const sum = (f) => items.filter(f).reduce((s, i) => s + i.amount, 0);
-  return { items, level: e.level, total: sum(() => true), systemTotal: sum((i) => i.need), nonStdTotal: sum((i) => i.need && i.match !== 'match') };
+  return { items, level: e.level, total: sum(() => true), systemTotal: sum((i) => i.need), nonStdTotal: LIMITS.useStandard ? sum((i) => i.need && i.match !== 'match') : 0 };
 }
 function load(id, u) {
   const r = get('SELECT r.*, u.name requester FROM requests r JOIN users u ON u.id=r.requester_id WHERE r.id=?', id);
@@ -111,8 +111,9 @@ function saveNeed(id, b) {
 function saveBody(id, b) {
   need(Array.isArray(b.items) && b.items.length <= 100, 'รายการไม่ถูกต้อง');
   const items = b.items.map(cleanItem);
-  need(!b.doc_date || isDate(b.doc_date), 'วันที่หนังสือไม่ถูกต้อง');
-  run('UPDATE requests SET doc_no=?,doc_date=?,title=?,reason=?,budget=?,location=?,phone=? WHERE id=?', str(b.doc_no, 100), str(b.doc_date), str(b.title, 300), str(b.reason), str(b.budget, 100), str(b.location, 500), str(b.phone, 50), id);
+  const L = (v) => b.has_letter ? v : ''; // ไม่มีหนังสือภายใน ไม่เก็บเลขที่ วันที่ และเรื่อง
+  need(!L(b.doc_date) || isDate(b.doc_date), 'วันที่หนังสือไม่ถูกต้อง');
+  run('UPDATE requests SET has_letter=?,doc_no=?,doc_date=?,title=?,reason=?,budget=?,location=?,phone=? WHERE id=?', b.has_letter ? 1 : 0, str(L(b.doc_no), 100), str(L(b.doc_date)), str(L(b.title), 300), str(b.reason), str(b.budget, 100), str(b.location, 500), str(b.phone, 50), id);
   saveNeed(id, b);
   run('DELETE FROM items WHERE request_id=?', id);
   for (const i of items) run('INSERT INTO items(request_id,category,std_id,name,spec,spec_level,qty,unit,price,acquire,old_asset_no,old_year,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', id, ...Object.values(i));
@@ -137,10 +138,11 @@ app.delete('/api/requests/:id', only('head'), (q, s) => {
 });
 app.post('/api/requests/:id/submit', only('head'), (q, s) => {
   const r = mine(q), e = itemsOf(r.id), p = [];
-  for (const [k, l] of [['doc_no', 'เลขที่หนังสือภายใน'], ['doc_date', 'วันที่หนังสือ'], ['title', 'เรื่อง'], ['reason', 'เหตุผลความจำเป็น'], ['location', 'สถานที่ติดตั้ง'], ['budget', 'แหล่งเงิน']]) if (!r[k]) p.push(`ยังไม่ได้ใส่${l}`);
-  if (!get("SELECT id FROM files WHERE request_id=? AND kind='letter'", r.id)) p.push('ยังไม่ได้แนบหนังสือ');
-  if (e.total > 0 && !get("SELECT id FROM files WHERE request_id=? AND kind='quote'", r.id)) p.push('ยังไม่ได้แนบใบเสนอราคา');
-  if (e.items.some((i) => i.acquire === 'replace') && !get("SELECT id FROM files WHERE request_id=? AND kind='repair'", r.id)) p.push('มีรายการทดแทน ต้องแนบใบงานช่าง');
+  for (const [k, l] of [...(r.has_letter ? [['doc_no', 'เลขที่หนังสือภายใน'], ['doc_date', 'วันที่หนังสือ'], ['title', 'เรื่อง']] : []), ['location', 'สถานที่ติดตั้ง'], ['phone', 'เบอร์ติดต่อ'], ['reason', 'เหตุผลความจำเป็น']]) if (!r[k]) p.push(`ยังไม่ได้ใส่${l}`);
+  const has1 = (k) => get('SELECT id FROM files WHERE request_id=? AND kind=?', r.id, k);
+  if (r.has_letter && !has1('letter')) p.push('ยังไม่ได้แนบหนังสือภายใน');
+  if (!r.has_letter && has1('letter')) p.push('แนบหนังสือภายในไว้ แต่ไม่ได้ติ๊กว่ามีหนังสือ ให้ติ๊กหรือลบไฟล์');
+  for (const [k, l] of Object.entries(PICS)) if (!has1(k)) p.push(`ยังไม่ได้แนบ${l}`);
   if (!e.items.length) p.push('ยังไม่มีรายการที่ขอ');
   e.items.forEach((i, n) => itemProblems(i, stdById.get(i.std_id)).forEach((x) => p.push(`รายการที่ ${n + 1}: ${x}`)));
   const dup = r.doc_no && get("SELECT req_no FROM requests WHERE doc_no=? AND id<>? AND status<>'draft'", r.doc_no, r.id);
@@ -155,6 +157,7 @@ app.post('/api/requests/:id/files', express.raw({ type: () => true, limit: '20mb
   const r = load(q.params.id, q.user), kind = str(q.query.kind), name = str(q.query.name, 200).replace(/[\\/\r\n]/g, '_'), ext = extname(name).toLowerCase();
   if (kind === 'signed') need(has(q.user, 'secretary') && r.status === 'sign', 'แนบเอกสารลงนามได้เฉพาะเลขานุการในขั้นรอลงนาม', 403);
   else { need(REQ_FILES.includes(kind), 'ชนิดเอกสารไม่ถูกต้อง'); if (r.status === 'info') need(r.requester_id === q.user.id, 'เฉพาะผู้ขอ', 403); else mine(q); }
+  need(!PICS[kind] || ['.jpg', '.jpeg', '.png'].includes(ext), `${PICS[kind]} ต้องเป็นไฟล์ JPG หรือ PNG`);
   need(EXT[ext], 'รองรับไฟล์ PDF, JPG, PNG, DOCX, XLSX'); need(Buffer.isBuffer(q.body) && q.body.length, 'ไฟล์ว่าง');
   const stored = randomUUID() + ext; writeFileSync(join(FILES_DIR, stored), q.body);
   run('INSERT INTO files(request_id,kind,name,stored,size,user_id,at) VALUES(?,?,?,?,?,?,?)', r.id, kind, name, stored, q.body.length, q.user.id, now());
@@ -260,7 +263,7 @@ app.post('/api/meetings/:id/agenda', only('secretary'), (q, s) => {
 // แยกรายการที่รอข้อมูลเป็นคำขอลูก รายการที่เห็นชอบแล้วจึงเดินต่อได้
 function splitOff(r, items) {
   const root = r.root_id || r.id, base = get('SELECT req_no FROM requests WHERE id=?', root).req_no, k = get('SELECT COUNT(*) n FROM requests WHERE root_id=?', root).n + 2;
-  const cols = 'requester_id,dept,doc_no,doc_date,title,reason,budget,location,phone,round,meeting_id,created_at,submitted_at,staff_count,pc_count,printer_count,workload';
+  const cols = 'requester_id,dept,doc_no,doc_date,title,reason,budget,location,phone,round,meeting_id,created_at,submitted_at,staff_count,pc_count,printer_count,workload,has_letter';
   const id = run(`INSERT INTO requests(req_no,root_id,status,${cols}) SELECT ?,?,'info',${cols} FROM requests WHERE id=?`, `${base}-${k}`, root, r.id).lastInsertRowid;
   for (const i of items) run('UPDATE items SET request_id=? WHERE id=?', id, i.id);
   run('INSERT INTO files(request_id,kind,name,stored,size,user_id,at) SELECT ?,kind,name,stored,size,user_id,at FROM files WHERE request_id=? ORDER BY id', id, r.id);
@@ -272,8 +275,8 @@ app.post('/api/meetings/:id/close', only('secretary'), (q, s) => {
   if (!m.agenda.length) p.push('ยังไม่มีเรื่องในวาระ');
   if (m.attendees.length < Math.max(1, m.quorum)) p.push(`ผู้เข้าประชุมไม่ครบองค์ประชุม (ต้องมีอย่างน้อย ${m.quorum} คน)`);
   for (const r of m.agenda) for (const i of r.items.filter((x) => x.need)) {
-    if (!i.resolution) p.push(`${r.doc_no}: ${i.name} ยังไม่ได้ลงมติ`);
-    else if (i.resolution !== 'approve' && !i.resolution_note) p.push(`${r.doc_no}: ${i.name} ต้องระบุ${{ revise: 'เรื่องที่ให้แก้ไข', reject: 'เหตุผลที่ไม่เห็นชอบ', info: 'ข้อมูลที่ต้องการเพิ่ม' }[i.resolution] || 'รายละเอียดมติ'}`);
+    if (!i.resolution) p.push(`${r.doc_no || r.req_no}: ${i.name} ยังไม่ได้ลงมติ`);
+    else if (i.resolution !== 'approve' && !i.resolution_note) p.push(`${r.doc_no || r.req_no}: ${i.name} ต้องระบุ${{ revise: 'เรื่องที่ให้แก้ไข', reject: 'เหตุผลที่ไม่เห็นชอบ', info: 'ข้อมูลที่ต้องการเพิ่ม' }[i.resolution] || 'รายละเอียดมติ'}`);
   }
   need(!p.length, p.join('\n'));
   tx(() => {

@@ -1,5 +1,6 @@
 // กฎตามระเบียบ สธ. ว่าด้วยการบริหารและจัดหาระบบคอมพิวเตอร์ พ.ศ. 2569 และแนวทางการพิจารณาฯ 2569
 export const LIMITS = {
+  useStandard: false,         // เปิดเป็น true เมื่อจะเริ่มเทียบเกณฑ์ราคากลาง (จึงจะตรวจวงเงินไม่ตรงเกณฑ์ 1 ล้านได้)
   hospitalTotal: 5_000_000,   // ข้อ 20: รพศ./รพท. ทั้งโครงการ
   hospitalNonStd: 1_000_000,  // ข้อ 20: รายการไม่ตรงเกณฑ์รวมกัน
   province: 10_000_000, region: 50_000_000, ministry: 200_000_000, // ข้อ 19
@@ -32,7 +33,7 @@ export function matchStd(item, std) {
   return item.spec_level !== 'lower' && item.price <= std.price ? 'match' : 'nomatch';
 }
 
-export function evaluate(items, stdById) {
+export function evaluate(items, stdById, useStd = LIMITS.useStandard) {
   const total = items.reduce((s, i) => s + i.qty * i.price, 0);
   const out = items.map((i) => {
     const c = CATEGORIES[i.category];
@@ -44,11 +45,11 @@ export function evaluate(items, stdById) {
     if (c.adjustable && i.need_override !== null && i.need_override !== undefined) {
       need = !!i.need_override; why = 'คณะทำงานกำหนด';
     }
-    return { ...i, amount: i.qty * i.price, need, why, adjustable: !!c.adjustable, match: matchStd(i, stdById.get(i.std_id)) };
+    return { ...i, amount: i.qty * i.price, need, why, adjustable: !!c.adjustable, match: useStd ? matchStd(i, stdById.get(i.std_id)) : 'na' };
   });
   const needed = out.filter((i) => i.need);
   const systemTotal = needed.reduce((s, i) => s + i.amount, 0);
-  const nonStdTotal = needed.filter((i) => i.match !== 'match').reduce((s, i) => s + i.amount, 0);
+  const nonStdTotal = !useStd ? 0 : needed.filter((i) => i.match !== 'match').reduce((s, i) => s + i.amount, 0);
   let level = 'none';
   if (needed.length) {
     if (systemTotal <= LIMITS.hospitalTotal && nonStdTotal <= LIMITS.hospitalNonStd) level = 'hospital';
@@ -60,14 +61,14 @@ export function evaluate(items, stdById) {
   return { items: out, total, systemTotal, nonStdTotal, level };
 }
 
-export function itemProblems(i, std, year = thaiYear()) {
+export function itemProblems(i, std, year = thaiYear(), useStd = LIMITS.useStandard) {
   const p = [];
   if (!CATEGORIES[i.category]) return ['ประเภทรายการไม่ถูกต้อง'];
   if (!i.name?.trim()) p.push('ยังไม่ได้ใส่ชื่อรายการ');
   if (!(Number.isInteger(i.qty) && i.qty > 0)) p.push('จำนวนต้องเป็นจำนวนเต็มมากกว่า 0');
   if (!(Number.isFinite(i.price) && i.price >= 0)) p.push('ราคาต่อหน่วยไม่ถูกต้อง');
   if (i.price === 0 && i.category !== 'install') p.push('ยังไม่ได้ใส่ราคาต่อหน่วย');
-  const m = matchStd(i, std), reason = i.reason?.trim();
+  const m = useStd ? matchStd(i, std) : 'na', reason = i.reason?.trim();
   if ((m === 'nomatch' || m === 'none') && !reason) p.push('ไม่ตรงเกณฑ์ราคากลาง ต้องระบุเหตุผลความจำเป็น');
   if (i.acquire === 'replace') {
     if (!i.old_asset_no?.trim()) p.push('ขอทดแทน ต้องระบุเลขครุภัณฑ์เดิม');

@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS logs(id INTEGER PRIMARY KEY, request_id INTEGER REFER
 
 // คอลัมน์ที่เพิ่มภายหลัง (ฐานข้อมูลเดิมใช้ต่อได้)
 for (const [t, c, d] of [['requests', 'staff_count', 'INTEGER'], ['requests', 'pc_count', 'INTEGER'], ['requests', 'printer_count', 'INTEGER'], ['requests', 'workload', "TEXT DEFAULT ''"],
-  ['requests', 'root_id', 'INTEGER'], ['requests', 'dir_no', "TEXT DEFAULT ''"], ['requests', 'dir_date', 'TEXT'], ['items', 'approved_qty', 'INTEGER'], ['meetings', 'agenda', 'TEXT']])
+  ['requests', 'root_id', 'INTEGER'], ['requests', 'dir_no', "TEXT DEFAULT ''"], ['requests', 'dir_date', 'TEXT'], ['requests', 'has_letter', 'INTEGER DEFAULT 1'], ['items', 'approved_qty', 'INTEGER'], ['meetings', 'agenda', 'TEXT']])
   if (!db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`);
 
 export const all = (q, ...p) => db.prepare(q).all(...p);
