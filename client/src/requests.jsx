@@ -1,21 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { docName, titleOf, api, useApp, useAct, baht, thDate, thTime, STATUS, LEVEL, MATCH, resolText, ACQ, FILEKIND, Tag, Field } from './lib.jsx';
+import { docName, titleOf, routeOf, CLOSED, api, useApp, useAct, baht, thDate, thTime, STATUS, LEVEL, MATCH, resolText, ACQ, FILEKIND, Tag, Field } from './lib.jsx';
 
 export function RequestList() {
-  const { user, has, go } = useApp(), [rows, setRows] = useState(null), [f, setF] = useState('todo'), [q, setQ] = useState(''), { act, Err } = useAct();
+  const { has, go } = useApp(), [rows, setRows] = useState(null), [f, setF] = useState('todo'), [q, setQ] = useState(''), { act, Err } = useAct();
   useEffect(() => { act(async () => setRows(await api('GET', '/requests'))); }, []);
-  const todo = (r) => (r.requester_id === user.id && ['draft', 'returned', 'amend', 'info'].includes(r.status)) || (has('wg') && r.status === 'wg' && !r.voted)
-    || (has('secretary') && ['queue', 'sign', 'forward', 'director', 'procure', 'received', 'installed'].includes(r.status));
-  const tabs = [['todo', 'รอฉันดำเนินการ', todo], ['open', 'กำลังดำเนินการ', (r) => !['done', 'rejected', 'draft'].includes(r.status)], ['all', 'ทั้งหมด', () => true]];
+  const todo = (r) => ['draft', 'returned', 'amend', 'info'].includes(r.status);
+  const tabs = [['todo', 'รอฉันดำเนินการ', todo], ['open', 'กำลังดำเนินการ', (r) => !CLOSED.includes(r.status)], ['all', 'ทั้งหมด', () => true]];
   const list = (rows || []).filter(tabs.find((t) => t[0] === f)[2]).filter((r) => (r.req_no + r.doc_no + r.title + r.dept + r.itemNames.join()).toLowerCase().includes(q.toLowerCase()));
-  return <><div className="head"><h1>คำขอ</h1>{has('head') && <button className="primary" onClick={() => go('new')}>สร้างคำขอ</button>}</div>
+  return <><div className="head"><h1>คำขอของฉัน</h1>{has('head') && <button className="primary" onClick={() => go('new')}>สร้างคำขอ</button>}</div>
     <div className="bar"><div className="tabs">{tabs.map(([k, l, t]) => <button key={k} aria-pressed={f === k} onClick={() => setF(k)}>{l} {rows ? rows.filter(t).length : ''}</button>)}</div>
       <input type="search" aria-label="ค้นหา" placeholder="ค้นหาเลขหนังสือ เรื่อง หน่วยงาน" value={q} onChange={(e) => setQ(e.target.value)} /></div>{Err}
     {rows && !list.length ? <p className="empty">{f === 'todo' ? 'ไม่มีคำขอที่รอคุณดำเนินการ' : 'ไม่พบคำขอ'}</p> :
       <div className="scroll"><table className="click"><thead><tr><th>เลขที่หนังสือ / คำขอ</th><th>เรื่อง</th><th>หน่วยงาน</th><th className="num">วงเงิน (บาท)</th><th>สถานะ</th></tr></thead>
         <tbody>{list.map((r) => <tr key={r.id} onClick={() => go('r/' + r.id)}><td><a href={'#/r/' + r.id}>{docName(r)}</a>{r.doc_no && <small>{r.req_no}</small>}</td>
           <td>{titleOf(r)}<small>{r.itemNames.length} รายการ</small></td><td>{r.dept}</td><td className="num">{baht(r.total)}</td>
-          <td><Tag v={STATUS[r.status]} />{r.status === 'wg' && <small>เห็นชอบแล้ว {r.vote_count}/3</small>}{r.status === 'agenda' && <small>ครั้งที่ {r.m_no}/{r.m_fy} วันที่ {thDate(r.m_date)}</small>}
+          <td><Tag v={STATUS[r.status]} />{r.status === 'agenda' && <small>ครั้งที่ {r.m_no}/{r.m_fy} วันที่ {thDate(r.m_date)}</small>}
             {r.daysLeft !== null && r.daysLeft <= 14 && <small className="warn">{r.daysLeft < 0 ? `เกินกำหนด ${-r.daysLeft} วัน` : `เหลือ ${r.daysLeft} วัน จาก 60 วัน`}</small>}</td></tr>)}</tbody></table></div>}</>;
 }
 
@@ -93,37 +92,37 @@ function Cover({ r }) {
     <p className="refno">คำขอ {r.req_no}</p></article>;
 }
 
-export function RequestView({ id }) {
-  const { user, has, go, ref } = useApp(), [r, setR] = useState(null), [c, setC] = useState(''), [d, setD] = useState(''), [nd, setNd] = useState({}), { act, busy, Err } = useAct();
+// staff = เปิดจากหน้าคณะทำงาน จึงเลือกผลได้ ถ้าเปิดจากหน้าคำขอ ดูได้อย่างเดียว ยกเว้นงานของผู้ขอเอง
+export function RequestView({ id, staff }) {
+  const { user, has, go, ref } = useApp(), [r, setR] = useState(null), [c, setC] = useState(''), [nd, setNd] = useState({}), { act, busy, Err } = useAct();
   useEffect(() => { act(async () => { const x = await api('GET', '/requests/' + id); setR(x); setNd({ staff_count: x.staff_count, pc_count: x.pc_count, printer_count: x.printer_count, workload: x.workload }); }); }, [id]);
   if (!r) return Err;
   const std = ref.limits.useStandard;
   const post = (u, b) => act(async () => { setR(await api('POST', `/requests/${id}/${u}`, b)); setC(''); });
-  const voted = r.votes.some((v) => v.user_id === user.id), sec = has('secretary');
+  const own = r.requester_id === user.id && !staff, never = !r.rounds.length;
   const comment = (l) => <Field label={l} wide><textarea rows={2} value={c} onChange={(e) => setC(e.target.value)} /></Field>;
   let box = null;
-  if (r.canEdit) box = <><h2>{r.status === 'returned' ? 'คณะทำงานขอให้แก้ไข' : 'ฉบับร่าง'}</h2>{r.status === 'returned' && <p>{r.logs.find((l) => l.action === 'คณะทำงานส่งกลับแก้ไข')?.note}</p>}<div className="btns"><button className="primary" onClick={() => go(`r/${id}/edit`)}>แก้ไขและส่ง</button>{r.status === 'draft' && <button disabled={busy} onClick={() => confirm('ลบฉบับร่างนี้ใช่หรือไม่ ลบแล้วกู้คืนไม่ได้') && act(async () => { await api('DELETE', '/requests/' + id); go(''); })}>ลบร่าง</button>}</div></>;
-  else if (r.status === 'wg' && has('wg')) box = voted ? <p>คุณเห็นชอบแล้ว รอคณะทำงานท่านอื่น ({r.votes.length}/3)</p> : <><h2>ความเห็นคณะทำงาน</h2>{comment('ความเห็น (ต้องใส่เมื่อส่งกลับ)')}<div className="btns"><button className="primary" disabled={busy} onClick={() => post('review', { comment: c })}>เห็นชอบ</button><button disabled={busy} onClick={() => post('review', { decision: 'return', comment: c })}>ส่งกลับแก้ไข</button></div></>;
-  else if (r.status === 'queue' && sec) box = <><h2>รอเข้าวาระประชุม</h2><a className="btn" href="#/meetings">เลือกการประชุมเพื่อบรรจุวาระ</a></>;
-  else if (r.status === 'amend' && r.requester_id === user.id) box = <><h2>แก้ไขตามมติที่ประชุม</h2>{comment('แก้ไขอะไรแล้วบ้าง')}<button className="primary" disabled={busy} onClick={() => post('amend', { comment: c })}>ยืนยันว่าแก้ไขแล้ว</button></>;
-  else if (r.status === 'info' && r.requester_id === user.id) box = <><h2>ที่ประชุมขอข้อมูลเพิ่มเติม</h2><ul>{r.items.filter((i) => i.need).map((i) => <li key={i.id}>{i.name}: {i.resolution_note}</li>)}</ul><NeedFields v={nd} set={(p) => setNd((o) => ({ ...o, ...p }))} />
+  if (r.canEdit && !staff) box = <><h2>{r.status === 'returned' ? 'คณะทำงานขอให้แก้ไข' : 'ฉบับร่าง'}</h2>{r.status === 'returned' && <p>{r.logs.find((l) => l.action === 'คณะทำงานส่งกลับแก้ไข')?.note}</p>}<div className="btns"><button className="primary" onClick={() => go(`r/${id}/edit`)}>แก้ไขและส่ง</button>{r.status === 'draft' && <button disabled={busy} onClick={() => confirm('ลบฉบับร่างนี้ใช่หรือไม่ ลบแล้วกู้คืนไม่ได้') && act(async () => { await api('DELETE', '/requests/' + id); go(''); })}>ลบร่าง</button>}</div></>;
+  else if (staff && has('wg') && never && ['wg', 'direct', 'queue'].includes(r.status)) {
+    const send = (to, ask) => (!ask || confirm(ask)) && post('decide', { to, comment: c }), rule = r.ruleLevel !== 'none';
+    box = <>{r.status === 'wg' ? <><h2>เลือกผลการพิจารณา</h2><p>ตามระเบียบ: {rule ? `ต้องเข้าคณะกรรมการ (${LEVEL[r.ruleLevel]})` : 'ไม่ต้องเข้าคณะกรรมการ'}</p></> : <><h2>เลือกแล้ว: {routeOf(r)[0]}</h2><p className="muted">เปลี่ยนได้จนกว่าจะบรรจุเข้าวาระประชุม</p></>}{comment('ความเห็น (ต้องใส่เมื่อส่งกลับ)')}<div className="btns">
+      {r.status !== 'direct' && <button className={rule ? '' : 'primary'} disabled={busy} onClick={() => send('direct', rule && 'ตามระเบียบเรื่องนี้ต้องเข้าคณะกรรมการ ยืนยันให้จัดซื้อได้เลยใช่หรือไม่')}>จัดซื้อได้เลย</button>}
+      {r.status !== 'queue' && <button className={rule || r.status === 'direct' ? 'primary' : ''} disabled={busy} onClick={() => send('committee')}>ผ่านคณะกรรมการ</button>}
+      <button disabled={busy} onClick={() => send('return')}>ส่งกลับผู้ขอ</button>{r.status === 'queue' && has('secretary') && <a className="btn" href="#/meetings">เลือกรอบประชุม</a>}</div></>;
+  }
+  else if (staff && r.status === 'queue' && has('secretary')) box = <><h2>รอเข้ารอบประชุม</h2><a className="btn" href="#/meetings">เลือกรอบประชุม</a></>;
+  else if (r.status === 'amend' && own) box = <><h2>แก้ไขตามมติที่ประชุม</h2>{comment('แก้ไขอะไรแล้วบ้าง')}<button className="primary" disabled={busy} onClick={() => post('amend', { comment: c })}>ยืนยันว่าแก้ไขแล้ว</button></>;
+  else if (r.status === 'info' && own) box = <><h2>ที่ประชุมขอข้อมูลเพิ่มเติม</h2><ul>{r.items.filter((i) => i.need).map((i) => <li key={i.id}>{i.name}: {i.resolution_note}</li>)}</ul><NeedFields v={nd} set={(p) => setNd((o) => ({ ...o, ...p }))} />
     <Uploads kinds={['photo', 'need', 'repair', 'quote', 'other']} files={r.files.filter((f) => f.at > r.meeting.closed_at)} busy={busy} onPick={(k, fs) => act(() => sendFiles(id, k, fs, setR))} />{comment('ส่งข้อมูลอะไรเพิ่ม')}<div className="btns"><button className="primary" disabled={busy} onClick={() => post('info', { ...nd, comment: c })}>ส่งข้อมูลและรอเข้าวาระครั้งถัดไป</button></div></>;
-  else if (r.status === 'director' && sec) box = <><h2>รอผู้อำนวยการอนุมัติ</h2><div className="grid"><Field label="วันที่อนุมัติ"><input type="date" value={d} onChange={(e) => setD(e.target.value)} /></Field><Field label="เลขที่อนุมัติ (บ.) หรือเหตุผลที่ไม่อนุมัติ"><input value={c} onChange={(e) => setC(e.target.value)} /></Field></div>
-    <div className="btns"><button className="primary" disabled={busy} onClick={() => act(async () => { setR(await api('POST', `/requests/${id}/advance`, { date: d, note: c })); setC(''); setD(''); })}>อนุมัติแล้ว ส่งพัสดุ</button><button disabled={busy} onClick={() => confirm('บันทึกว่าผู้อำนวยการไม่อนุมัติใช่หรือไม่') && post('advance', { decision: 'reject', note: c })}>ไม่อนุมัติ</button></div></>;
-  else if (r.status === 'sign' && sec) { const ok = r.files.some((f) => f.kind === 'signed'); box = <><h2>รอ CIO หรือประธานลงนาม</h2><p>พิมพ์ใบสรุปรายการ เสนอลงนาม แล้วสแกนแนบกลับ</p><div className="btns"><label className="btn">แนบเอกสารที่ลงนามแล้ว<input type="file" hidden accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => { const f = e.target.files[0]; if (f) act(async () => setR(await api('POST', `/requests/${id}/files?kind=signed&name=${encodeURIComponent(f.name)}`, null, f))); }} /></label><button className="primary" disabled={busy || !ok} onClick={() => post('advance', {})}>{r.level === 'hospital' ? 'เสนอผู้อำนวยการ' : 'เสนอคณะกรรมการระดับถัดไป'}</button></div></>; }
-  else if (r.status === 'forward' && sec) box = <><h2>{LEVEL[r.level]}</h2>{comment('เลขที่หนังสือหรือมติของระดับถัดไป')}<button className="primary" disabled={busy} onClick={() => post('advance', { note: c })}>บันทึกว่าเห็นชอบแล้ว เสนอผู้อำนวยการ</button></>;
-  else if (r.status === 'procure' && sec) box = <><h2>บันทึกการตรวจรับ</h2><Field label="วันที่ตรวจรับ"><input type="date" value={d} onChange={(e) => setD(e.target.value)} /></Field><button className="primary" disabled={busy} onClick={() => post('advance', { date: d })}>ตรวจรับแล้ว</button></>;
-  else if (['received', 'installed'].includes(r.status) && sec) box = <><h2>{r.status === 'received' ? 'บันทึกการติดตั้ง' : 'รายงานผลให้กระทรวง'}</h2>{comment('หมายเหตุ')}<button className="primary" disabled={busy} onClick={() => post('advance', { note: c })}>{r.status === 'received' ? 'ติดตั้งแล้ว' : 'รายงานผลแล้ว'}</button></>;
-  const rep = r.received_on && ['received', 'installed'].includes(r.status) && new Date(new Date(r.received_on).getTime() + 30 * 864e5).toISOString();
   return <div className="rv"><Cover r={r} /><div className="sheet"><p className="printonly doc">ใบสรุปรายการขอครุภัณฑ์คอมพิวเตอร์ โรงพยาบาลพุทธชินราช พิษณุโลก</p><div className="head"><div><h1>{titleOf(r)}</h1><p className="muted">{r.req_no} · {r.dept} · {r.requester}</p></div><div className="btns noprint"><Tag v={STATUS[r.status]} /></div></div>{Err}
     <div className="btns noprint prints"><span className="muted">พิมพ์</span><button onClick={() => printAs('cover')}>ใบปะหน้า</button><button onClick={() => printAs('list')}>ใบสรุปรายการ</button><button onClick={() => printAs('both')}>ทั้งสองใบ</button></div>
     {box && <section className="card do noprint">{box}</section>}
     <section className="card"><dl>{!!r.has_letter && <><dt>เลขที่หนังสือ</dt><dd>{r.doc_no || '-'} ลงวันที่ {thDate(r.doc_date)}</dd></>}<dt>เหตุผลความจำเป็น</dt><dd>{r.reason || '-'}</dd>{(r.workload || COUNTS.some(([k]) => r[k] != null)) && <><dt>ข้อมูลความจำเป็น</dt><dd><NeedInfo r={r} /></dd></>}<dt>สถานที่ติดตั้ง</dt><dd>{r.location || '-'}</dd>{r.budget && <><dt>แหล่งเงิน</dt><dd>{r.budget}</dd></>}<dt>เบอร์ติดต่อ</dt><dd>{r.phone || '-'}</dd>
-      <dt>เส้นทาง</dt><dd>{LEVEL[r.level]}</dd>{r.meeting && <><dt>การประชุม</dt><dd>ครั้งที่ {r.meeting.no}/{r.meeting.fy} วันที่ {thDate(r.meeting.date)}</dd></>}{r.dir_no && <><dt>ผู้อำนวยการอนุมัติ</dt><dd>บ. {r.dir_no} วันที่ {thDate(r.dir_date)}</dd></>}{r.daysLeft !== null && <><dt>กำหนดพิจารณา</dt><dd>เหลือ {r.daysLeft} วัน จาก 60 วัน</dd></>}{rep && <><dt>ต้องรายงานผลภายใน</dt><dd>{thDate(rep)}</dd></>}</dl></section>
+      <dt>เส้นทาง</dt><dd>{LEVEL[r.level]}</dd>{r.rounds.length > 0 && <><dt>การประชุม</dt><dd>{r.rounds.map((m) => `ครั้งที่ ${m.no}/${m.fy} วันที่ ${thDate(m.date)}`).join('\n')}</dd></>}{r.daysLeft !== null && <><dt>กำหนดพิจารณา</dt><dd>เหลือ {r.daysLeft} วัน จาก 60 วัน</dd></>}</dl></section>
     <h2>รายการ</h2><div className="scroll"><table><thead><tr><th>รายการ</th><th className="num">จำนวน</th><th className="num">ราคาต่อหน่วย</th><th className="num">รวม</th>{std && <th>เทียบเกณฑ์</th>}<th>กรรมการ</th><th>มติ</th></tr></thead><tbody>
       {r.items.map((i) => <tr key={i.id}><td>{i.name}<small>{ACQ[i.acquire]}{i.old_asset_no && ` · เดิม ${i.old_asset_no} (พ.ศ. ${i.old_year})`}</small>{i.reason && <small>เหตุผล: {i.reason}</small>}{i.spec && <details className="noprint"><summary>คุณลักษณะ</summary><pre>{i.spec}</pre></details>}</td><td className="num">{i.qty} {i.unit}</td><td className="num">{baht(i.price)}</td><td className="num">{baht(i.amount)}</td>{std && <td><Tag v={MATCH[i.match]} /></td>}
-        <td>{i.need ? 'ต้องเข้า' : 'ไม่ต้องเข้า'}<small>{i.why}</small>{i.adjustable && r.status === 'wg' && has('wg') && <button className="noprint" disabled={busy} onClick={() => post('need', { item_id: i.id, need: !i.need })}>{i.need ? 'เปลี่ยนเป็นไม่ต้องเข้า' : 'เปลี่ยนเป็นต้องเข้า'}</button>}</td>
+        <td>{i.need ? 'ต้องเข้า' : 'ไม่ต้องเข้า'}<small>{i.why}</small></td>
         <td>{r.meeting?.status === 'closed' && i.resolution ? resolText(i) : '-'}{r.meeting?.status === 'closed' && i.resolution_note && <small>{i.resolution_note}</small>}</td></tr>)}</tbody><tfoot><tr><td colSpan={3}>รวมทั้งสิ้น</td><td className="num">{baht(r.total)}</td><td colSpan={std ? 3 : 2}>{r.nonStdTotal > 0 && `ไม่ตรงเกณฑ์รวม ${baht(r.nonStdTotal)} บาท`}</td></tr></tfoot></table></div>
     <div className="sign printonly">{['ผู้รายงาน', 'ผู้เสนอโครงการ', 'ผู้เห็นชอบในหลักการ (CIO หรือประธานกรรมการ)'].map((x) => <div key={x}>ลงชื่อ ........................................<br />(........................................)<br />{x}<br />วันที่ ....................</div>)}</div>
-    <div className="two noprint"><section className="card"><h2>เอกสารแนบ</h2><Files files={r.files} canDel={(f) => f.at > r.meeting?.closed_at} onDel={r.status === 'info' && r.requester_id === user.id ? (f) => act(async () => setR(await api('DELETE', `/requests/${id}/files/${f.id}`))) : null} /></section><section className="card"><h2>ประวัติ</h2><ol className="log">{r.logs.map((l) => <li key={l.id}><b>{l.action}</b> <span className="pre">{l.note}</span><small>{l.name} · {thTime(l.at)}</small></li>)}</ol></section></div></div></div>;
+    <div className="two noprint"><section className="card"><h2>เอกสารแนบ</h2><Files files={r.files} canDel={(f) => f.at > r.meeting?.closed_at} onDel={r.status === 'info' && own ? (f) => act(async () => setR(await api('DELETE', `/requests/${id}/files/${f.id}`))) : null} /></section><section className="card"><h2>ประวัติ</h2><ol className="log">{r.logs.map((l) => <li key={l.id}><b>{l.action}</b> <span className="pre">{l.note}</span><small>{l.name} · {thTime(l.at)}</small></li>)}</ol></section></div></div></div>;
 }

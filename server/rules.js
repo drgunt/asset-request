@@ -6,21 +6,20 @@ export const LIMITS = {
   province: 10_000_000, region: 50_000_000, ministry: 200_000_000, // ข้อ 19
   smallService: 20_000,       // แนวทางฯ 2.2.2 / 2.3
   considerDays: 60,           // ข้อ 21(2)
-  reportDays: 30,             // ข้อ 21(4)
   replaceYears: 7,            // เกณฑ์ราคากลาง ต.ค. 2569
-  wgApprove: 3, wgMin: 4, wgMax: 5, agendaCutoffDays: 7,
+  wgMin: 4, wgMax: 5, agendaCutoffDays: 7,
 };
 
-// adjustable = คณะทำงานเปลี่ยนได้ว่าต้องเข้ากรรมการหรือไม่ (เอกสารให้ดุลยพินิจ หรือไม่ได้ระบุไว้ตรง ๆ)
+// need = ตามระเบียบต้องเข้ากรรมการหรือไม่ เป็นคำแนะนำให้คณะทำงาน ซึ่งเป็นผู้เลือกผลจริง (need_override)
 export const CATEGORIES = {
   hw:       { label: 'คอมพิวเตอร์และอุปกรณ์', need: true, std: true, why: 'ซื้อฮาร์ดแวร์ต้องเข้ากรรมการทุกวงเงิน' },
   net:      { label: 'อุปกรณ์เครือข่าย LAN / WiFi', need: true, std: true, why: 'ซื้อฮาร์ดแวร์ต้องเข้ากรรมการทุกวงเงิน' },
   cctv:     { label: 'กล้องวงจรปิด', need: true, std: true, why: 'กล้องวงจรปิดนับเป็นระบบคอมพิวเตอร์' },
   software: { label: 'โปรแกรมหรือระบบงาน (ได้กรรมสิทธิ์)', need: true, std: true, why: 'จัดหาระบบงานต้องเข้ากรรมการ' },
   service:  { label: 'ซอฟต์แวร์เช่าใช้ / คลาวด์', std: true },
-  install:  { label: 'ติดตั้งจุด LAN / WiFi (ใช้อุปกรณ์ที่มีอยู่)', need: false, adjustable: true, why: 'งานติดตั้ง ไม่มีการซื้อครุภัณฑ์' },
-  material: { label: 'วัสดุคอมพิวเตอร์', need: false, adjustable: true, why: 'วัสดุไม่ต้องเสนอกรรมการ' },
-  maintain: { label: 'จ้างบำรุงรักษา (ไม่เพิ่มฟังก์ชัน)', need: false, adjustable: true, why: 'บำรุงรักษาไม่ต้องเสนอกรรมการ' },
+  install:  { label: 'ติดตั้งจุด LAN / WiFi (ใช้อุปกรณ์ที่มีอยู่)', need: false, why: 'งานติดตั้ง ไม่มีการซื้อครุภัณฑ์' },
+  material: { label: 'วัสดุคอมพิวเตอร์', need: false, why: 'วัสดุไม่ต้องเสนอกรรมการ' },
+  maintain: { label: 'จ้างบำรุงรักษา (ไม่เพิ่มฟังก์ชัน)', need: false, why: 'บำรุงรักษาไม่ต้องเสนอกรรมการ' },
 };
 
 export const thaiYear = (d = new Date()) => d.getFullYear() + 543;
@@ -42,10 +41,10 @@ export function evaluate(items, stdById, useStd = LIMITS.useStandard) {
       need = i.price > LIMITS.smallService || total > LIMITS.smallService;
       why = need ? 'ราคาต่อหน่วยหรือทั้งโครงการเกิน 20,000 บาท' : 'ไม่เกิน 20,000 บาท ทั้งต่อหน่วยและทั้งโครงการ';
     }
-    if (c.adjustable && i.need_override !== null && i.need_override !== undefined) {
+    if (i.need_override !== null && i.need_override !== undefined) {
       need = !!i.need_override; why = 'คณะทำงานกำหนด';
     }
-    return { ...i, amount: i.qty * i.price, need, why, adjustable: !!c.adjustable, match: useStd ? matchStd(i, stdById.get(i.std_id)) : 'na' };
+    return { ...i, amount: i.qty * i.price, need, why, match: useStd ? matchStd(i, stdById.get(i.std_id)) : 'na' };
   });
   const needed = out.filter((i) => i.need);
   const systemTotal = needed.reduce((s, i) => s + i.amount, 0);

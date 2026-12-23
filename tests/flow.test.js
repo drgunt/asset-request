@@ -24,7 +24,7 @@ async function submit(h, doc, items) {
   for (const k of ['photo', 'need']) await h('POST', `/requests/${b.id}/files?kind=${k}&name=p.jpg`, null, Buffer.from('x'));
   const r = await h('POST', `/requests/${b.id}/submit`); assert.equal(r.s, 200, r.b.error); return b.id;
 }
-const approve = async (id) => { let r; for (const n of [2001, 2002, 2003]) r = await (await login(n))('POST', `/requests/${id}/review`, {}); return r.b; };
+const pick = async (id, to = 'committee', comment) => (await (await login(2001))('POST', `/requests/${id}/decide`, { to, comment })).b;
 
 test('กฎ: เส้นทางและวงเงิน', () => {
   const std = new Map([[1, { price: 1000 }]]);
@@ -45,7 +45,7 @@ test('กฎ: เส้นทางและวงเงิน', () => {
 test('flow เต็ม: หนังสือ 1 เลข หลายรายการ ลงมติแยกรายการ', async () => {
   const h = await login(1001), sec = await login(3001);
   const id = await submit(h, 'พล 1/1', [item(), item({ name: 'Switch', std_id: 31, price: 2800 }), item({ category: 'install', std_id: null, name: 'เดินสาย', price: 0 })]);
-  let r = await approve(id); assert.equal(r.status, 'queue');
+  let r = await pick(id); assert.equal(r.status, 'queue');
   const m = (await sec('POST', '/meetings', { date: '2026-01-15' })).b; assert.equal(m.fy, 2569);
   let a = (await sec('POST', `/meetings/${m.id}/agenda`, { request_id: id })).b.agenda[0];
   assert.equal((await sec('POST', `/meetings/${m.id}/close`)).s, 400);
@@ -58,29 +58,25 @@ test('flow เต็ม: หนังสือ 1 เลข หลายราย
   await sec('PUT', `/meetings/${m.id}`, { date: m.date, attendees: ids });
   assert.equal((await sec('POST', `/meetings/${m.id}/close`)).b.status, 'closed');
   assert.equal((await sec('PUT', `/meetings/${m.id}`, { date: m.date })).s, 409);
-  assert.equal((await sec('POST', `/requests/${id}/advance`, {})).s, 400);
-  assert.equal((await sec('POST', `/requests/${id}/files?kind=signed&name=s.pdf`, null, Buffer.from('%PDF'))).s, 200);
-  for (const [st, b] of [['director', {}], ['procure', { date: '2026-01-20', note: '123' }], ['received', { date: '2026-02-01' }], ['installed', {}], ['done', {}]]) { r = await sec('POST', `/requests/${id}/advance`, b); assert.equal(r.b.status, st); }
+  r = await h('GET', `/requests/${id}`); assert.equal(r.b.status, 'decided');
+  assert.deepEqual((await sec('GET', '/requests?all=1')).b.find((x) => x.id === id).results, ['approve', 'reject']);
   const f = await fetch(base + '/files/' + r.b.files[0].id); assert.equal(f.status, 401);
 });
 
-test('ไม่ต้องเข้ากรรมการ, เกินอำนาจ, แก้ไขตามมติ', async () => {
+test('เกินอำนาจ, แก้ไขตามมติ', async () => {
   const h = await login(1001), sec = await login(3001);
-  assert.equal((await approve(await submit(h, 'พล 1/2', [item({ category: 'install', std_id: null, price: 0 })]))).status, 'procure');
   const id = await submit(h, 'พล 1/3', [item({ std_id: null, price: 6e6, qty: 1, reason: 'ไม่มีในเกณฑ์' })]);
-  assert.equal((await approve(id)).level, 'province');
+  assert.equal((await pick(id)).level, 'province');
   const m = (await sec('POST', '/meetings', { date: '2026-02-15' })).b, a = (await sec('POST', `/meetings/${m.id}/agenda`, { request_id: id })).b.agenda[0];
   await sec('PUT', `/meetings/${m.id}`, { date: m.date, attendees: m.members.map((u) => u.id), resolutions: [{ id: a.items[0].id, resolution: 'revise', note: 'แก้สเปก' }] }); await sec('POST', `/meetings/${m.id}/close`);
   assert.equal((await h('GET', `/requests/${id}`)).b.status, 'amend');
-  await h('POST', `/requests/${id}/amend`, { comment: 'แก้แล้ว' }); await sec('POST', `/requests/${id}/files?kind=signed&name=s.pdf`, null, Buffer.from('%PDF'));
-  assert.equal((await sec('POST', `/requests/${id}/advance`, {})).b.status, 'forward');
-  assert.equal((await sec('POST', `/requests/${id}/advance`, {})).s, 400);
+  await h('POST', `/requests/${id}/amend`, { comment: 'แก้แล้ว' }); assert.equal((await h('GET', `/requests/${id}`)).b.status, 'decided');
 });
 
 test('รอข้อมูลเพิ่มเติม: แยกรายการ รายงานเดิมไม่เปลี่ยน และกลับเข้าประชุมได้', async () => {
   const h = await login(1001), h2 = await login(1002), sec = await login(3001), pdf = Buffer.from('%PDF');
   const id = await submit(h, 'พล 1/20', [item({ std_id: null, qty: 4, price: 1300000, reason: 'ก' }), item({ name: 'เครื่องพิมพ์', std_id: null, price: 300000, qty: 1, reason: 'ข' }), item({ name: 'เช่า', qty: 1 })]);
-  assert.equal((await approve(id)).level, 'province');
+  assert.equal((await pick(id)).level, 'province');
   const m = (await sec('POST', '/meetings', { date: '2026-03-15' })).b, its = (await sec('POST', `/meetings/${m.id}/agenda`, { request_id: id })).b.agenda[0].items;
   const vote = (x) => sec('PUT', `/meetings/${m.id}`, { date: m.date, attendees: m.members.map((u) => u.id), resolutions: x });
   assert.match((await vote([{ id: its[0].id, resolution: 'approve', approved_qty: 5 }])).b.error, /จำนวนที่อนุมัติ/);
@@ -88,7 +84,7 @@ test('รอข้อมูลเพิ่มเติม: แยกรายก
   await vote([{ id: its[0].id, resolution: 'approve', approved_qty: 3 }, { id: its[1].id, resolution: 'info' }, { id: its[2].id, resolution: 'other_end', note: 'ใช้เครื่องเช่า' }]);
   assert.match((await sec('POST', `/meetings/${m.id}/close`)).b.error, /ข้อมูลที่ต้องการเพิ่ม/);
   await vote([{ id: its[1].id, resolution: 'info', note: 'ขอรูปหน้างาน' }]); assert.equal((await sec('POST', `/meetings/${m.id}/close`)).s, 200);
-  const p = (await h('GET', `/requests/${id}`)).b; assert.equal(p.status, 'sign'); assert.equal(p.items.length, 2); assert.equal(p.items[0].approved_qty, 3); assert.equal(p.level, 'province');
+  const p = (await h('GET', `/requests/${id}`)).b; assert.equal(p.status, 'decided'); assert.equal(p.items.length, 2); assert.equal(p.items[0].approved_qty, 3); assert.equal(p.level, 'province');
   const c = (await h('GET', '/requests')).b.find((r) => r.root_id === id); assert.equal(c.req_no, p.req_no + '-2'); assert.equal(c.status, 'info'); assert.equal(c.level, 'province'); assert.equal(c.total, 300000);
   const up = (u, k) => u('POST', `/requests/${c.id}/files?kind=${k}&name=${k}.png`, null, pdf);
   assert.equal((await up(h2, 'photo')).s, 404); assert.equal((await up(sec, 'photo')).s, 403);
@@ -97,17 +93,15 @@ test('รอข้อมูลเพิ่มเติม: แยกรายก
   assert.equal((await h('POST', `/requests/${c.id}/info`, {})).s, 400);
   const x = (await h('POST', `/requests/${c.id}/info`, { comment: 'แนบรูปแล้ว', staff_count: 12, workload: '30 เตียง' })).b; assert.equal(x.status, 'queue'); assert.equal(x.staff_count, 12);
   const m2 = (await sec('POST', '/meetings', { date: '2026-04-15' })).b; assert.equal((await sec('POST', `/meetings/${m2.id}/agenda`, { request_id: c.id })).b.agenda[0].items.length, 1);
+  const row = (await sec('GET', '/requests?all=1')).b.find((r) => r.id === c.id); assert.deepEqual(row.rounds.map((x) => x.id), [m.id, m2.id]);
   const was = (await sec('GET', `/meetings/${m.id}`)).b.agenda; assert.equal(was.length, 1); assert.equal(was[0].items[1].resolution, 'info');
 });
 
-test('รอข้อมูลทั้งเรื่องไม่แยกคำขอ, ผอ. ไม่อนุมัติ, ไม่มีหนังสือภายในก็ส่งได้', async () => {
-  const h = await login(1001), sec = await login(3001), id = await submit(h, 'พล 1/21', [item()]); await approve(id);
+test('รอข้อมูลทั้งเรื่องไม่แยกคำขอ, ไม่มีหนังสือภายในก็ส่งได้', async () => {
+  const h = await login(1001), sec = await login(3001), id = await submit(h, 'พล 1/21', [item()]); await pick(id);
   const m = (await sec('POST', '/meetings', { date: '2026-05-15' })).b, i = (await sec('POST', `/meetings/${m.id}/agenda`, { request_id: id })).b.agenda[0].items[0];
   await sec('PUT', `/meetings/${m.id}`, { date: m.date, attendees: m.members.map((u) => u.id), resolutions: [{ id: i.id, resolution: 'info', note: 'ก' }] }); await sec('POST', `/meetings/${m.id}/close`);
   assert.equal((await h('GET', `/requests/${id}`)).b.status, 'info');
-  const b = await submit(h, 'พล 1/22', [item({ category: 'material', std_id: null })]); assert.equal((await approve(b)).status, 'director');
-  assert.equal((await sec('POST', `/requests/${b}/advance`, {})).s, 400);
-  assert.equal((await sec('POST', `/requests/${b}/advance`, { decision: 'reject', note: 'งบไม่พอ' })).b.status, 'rejected');
   const r = (await h('POST', '/requests', body('พล 1/23', [item({ acquire: 'replace', old_asset_no: '1', old_year: 2560 })]))).b;
   const up = (k, n) => h('POST', `/requests/${r.id}/files?kind=${k}&name=${n}`, null, Buffer.from('x'));
   assert.equal((await up('photo', 'a.pdf')).s, 400); await up('photo', 'a.jpg'); await up('need', 'b.png');
@@ -118,6 +112,25 @@ test('รอข้อมูลทั้งเรื่องไม่แยก�
   assert.equal(ok.b.status, 'wg'); assert.equal(ok.b.doc_no + ok.b.doc_date + ok.b.title, '');
 });
 
+test('คณะทำงานเลือกผล 3 ทาง เปลี่ยนได้ก่อนบรรจุวาระ และคนเดียวหลายสิทธิ์', async () => {
+  const { addUser } = await import('../server/db.js');
+  addUser({ cid: '0000000009001', name: 'ผู้ดูแล', roles: ['admin'] }); const h = await login(1001), sec = await login(3001), adm = await login(9001);
+  const lan = await submit(h, 'พล 1/30', [item({ category: 'install', std_id: null, price: 0 })]), hw = await submit(h, 'พล 1/31', [item()]);
+  for (const u of [h, sec, adm]) assert.equal((await u('POST', `/requests/${lan}/decide`, { to: 'direct' })).s, 403);
+  assert.equal((await pick(lan, 'x')).error, 'กรุณาเลือกผลการพิจารณา'); assert.equal((await pick(lan, 'direct')).status, 'direct');
+  let r = await pick(lan, 'committee'); assert.equal(r.status, 'queue'); assert.equal(r.ruleLevel, 'none'); assert.equal(r.level, 'hospital');
+  r = await pick(hw, 'direct'); assert.equal(r.status, 'direct'); assert.equal(r.level, 'none'); assert.match(r.logs[0].note, /ต้องเข้าคณะกรรมการ/);
+  r = await pick(hw, 'committee'); assert.equal(r.status, 'queue'); assert.equal(r.level, 'hospital');
+  assert.equal((await pick(hw, 'return')).error, 'ต้องระบุเรื่องที่ให้แก้ไข'); assert.equal((await pick(hw, 'return', 'แก้')).status, 'returned');
+  assert.equal((await h('POST', `/requests/${hw}/submit`)).b.status, 'wg');
+  const m = (await sec('POST', '/meetings', { date: '2026-06-15' })).b, a = (await sec('POST', `/meetings/${m.id}/agenda`, { request_id: lan })).b.agenda[0];
+  assert.equal(a.items.filter((i) => i.need).length, 1); assert.match((await pick(lan, 'direct')).error, /สถานะคำขอเปลี่ยน/);
+  const u = (await adm('GET', '/users')).b.find((x) => x.name === 'ผู้ดูแล');
+  assert.deepEqual((await adm('PUT', `/users/${u.id}`, { ...u, roles: ['admin', 'wg'] })).b.find((x) => x.id === u.id).roles, ['admin', 'wg']);
+  assert.equal((await adm('POST', `/requests/${hw}/decide`, { to: 'direct' })).s, 200);
+  assert.equal((await h('GET', '/requests?all=1')).s, 403); assert.equal((await sec('GET', '/requests')).b.length, 0); assert.ok((await sec('GET', '/requests?all=1')).b.some((x) => x.id === hw));
+});
+
 test('สิทธิ์และการตรวจข้อมูล', async () => {
   const h = await login(1001), h2 = await login(1002), wg = await login(2001);
   const { b } = await h('POST', '/requests', body('พล 1/1', [item({ price: 9999 })]));
@@ -126,8 +139,6 @@ test('สิทธิ์และการตรวจข้อมูล', async
   assert.equal((await wg('POST', '/requests', body('x', []))).s, 403); assert.equal((await h('GET', '/meetings')).s, 403); assert.equal((await h('GET', '/users')).s, 403);
   const id = await submit(h, 'พล 1/9', [item()]);
   assert.equal((await h('PUT', `/requests/${id}`, body('x', []))).s, 409);
-  await wg('POST', `/requests/${id}/review`, {}); assert.equal((await wg('POST', `/requests/${id}/review`, {})).s, 409);
-  await wg('POST', `/requests/${id}/review`, { decision: 'return', comment: 'แก้' }); await h('POST', `/requests/${id}/submit`);
-  assert.equal((await h('GET', `/requests/${id}`)).b.votes.length, 0);
+  await pick(id, 'return', 'แก้'); assert.equal((await h('POST', `/requests/${id}/submit`)).b.status, 'wg');
   assert.equal((await fetch(base + '/logout', { method: 'POST' })).status, 403);
 });

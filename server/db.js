@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS logs(id INTEGER PRIMARY KEY, request_id INTEGER REFER
 for (const [t, c, d] of [['requests', 'staff_count', 'INTEGER'], ['requests', 'pc_count', 'INTEGER'], ['requests', 'printer_count', 'INTEGER'], ['requests', 'workload', "TEXT DEFAULT ''"],
   ['requests', 'root_id', 'INTEGER'], ['requests', 'dir_no', "TEXT DEFAULT ''"], ['requests', 'dir_date', 'TEXT'], ['requests', 'has_letter', 'INTEGER DEFAULT 1'], ['items', 'approved_qty', 'INTEGER'], ['meetings', 'agenda', 'TEXT']])
   if (!db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${d}`);
+// ขั้นตอนเดิมหลังมติ (ลงนาม จัดหา ตรวจรับ ฯลฯ) ยุบเหลือ มีมติแล้ว หรือ จัดซื้อได้เลย
+db.exec("UPDATE requests SET status=CASE WHEN meeting_id IS NULL AND status<>'rejected' THEN 'direct' ELSE 'decided' END WHERE status IN ('sign','forward','director','procure','received','installed','done','rejected')");
 
 export const all = (q, ...p) => db.prepare(q).all(...p);
 export const get = (q, ...p) => db.prepare(q).get(...p);

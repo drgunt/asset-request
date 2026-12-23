@@ -70,28 +70,41 @@ function itemsOf(id) {
   return { items, level: e.level, total: sum(() => true), systemTotal: sum((i) => i.need), nonStdTotal: LIMITS.useStandard ? sum((i) => i.need && i.match !== 'match') : 0 };
 }
 function load(id, u) {
-  const r = get('SELECT r.*, u.name requester, u.position requester_position FROM requests r JOIN users u ON u.id=r.requester_id WHERE r.id=?', id);
+  const r = get(`SELECT r.*, u.name requester, u.position requester_position FROM requests r JOIN users u ON u.id=r.requester_id WHERE r.id=?`, id);
   need(r && (r.requester_id === u.id || (r.status !== 'draft' && has(u, 'admin', 'wg', 'secretary', 'committee'))), 'ไม่พบคำขอนี้', 404);
   return r;
+}
+// คำขอเคยเข้าประชุมรอบไหนบ้าง ดูจากรายงานที่ปิดแล้ว (เทียบด้วยรายการ เพราะคำขออาจถูกแยก)
+function roundMap() {
+  const byItem = new Map();
+  for (const m of all("SELECT id,no,fy,date,agenda FROM meetings WHERE status='closed' AND agenda IS NOT NULL ORDER BY date,id"))
+    for (const r of JSON.parse(m.agenda)) for (const i of r.items) byItem.set(i.id, [...(byItem.get(i.id) || []), { id: m.id, no: m.no, fy: m.fy, date: m.date }]);
+  return byItem;
+}
+function roundsOf(id, map = roundMap()) {
+  const seen = new Map(all('SELECT id FROM items WHERE request_id=?', id).flatMap((i) => map.get(i.id) || []).map((m) => [m.id, m]));
+  const cur = get('SELECT m.id,m.no,m.fy,m.date FROM requests r JOIN meetings m ON m.id=r.meeting_id WHERE r.id=?', id); if (cur) seen.set(cur.id, cur);
+  return [...seen.values()];
 }
 const due = (r) => r.submitted_at && ['wg', 'queue', 'agenda'].includes(r.status)
   ? LIMITS.considerDays - Math.floor((Date.now() - new Date(r.submitted_at)) / 864e5) : null;
 const full = (r, u) => ({
-  ...r, ...itemsOf(r.id), daysLeft: due(r),
+  ...r, ...itemsOf(r.id), daysLeft: due(r), rounds: roundsOf(r.id),
+  ruleLevel: evaluate(all('SELECT * FROM items WHERE request_id=?', r.id).map((i) => ({ ...i, need_override: null })), stdById).level, // ตามระเบียบล้วน ไม่นับผลที่คณะทำงานเลือก
   meeting: r.meeting_id ? get('SELECT id,no,fy,date,time,place,status,closed_at FROM meetings WHERE id=?', r.meeting_id) : null,
   files: all('SELECT f.id,f.kind,f.name,f.size,f.at,u.name by_name FROM files f JOIN users u ON u.id=f.user_id WHERE request_id=? ORDER BY f.id', r.id),
-  votes: all('SELECT v.user_id,v.comment,v.at,u.name FROM votes v JOIN users u ON u.id=v.user_id WHERE request_id=? AND round=? ORDER BY v.at', r.id, r.round),
   logs: all('SELECT l.*,u.name FROM logs l LEFT JOIN users u ON u.id=l.user_id WHERE request_id=? ORDER BY l.id DESC', r.id),
   canEdit: r.requester_id === u.id && ['draft', 'returned'].includes(r.status),
 });
 
 app.get('/api/requests', (q, s) => {
-  const wide = has(q.user, 'admin', 'wg', 'secretary', 'committee');
-  const rows = all(`SELECT r.*,u.name requester,m.no m_no,m.fy m_fy,m.date m_date,(SELECT 1 FROM votes v WHERE v.request_id=r.id AND v.round=r.round AND v.user_id=?) voted,
-    (SELECT COUNT(*) FROM votes v WHERE v.request_id=r.id AND v.round=r.round) vote_count
+  // ปกติเห็นเฉพาะคำขอของตัวเอง ?all=1 คือหน้าคณะทำงาน เห็นทุกเรื่องที่ส่งแล้ว
+  const wide = q.query.all === '1'; need(!wide || has(q.user, 'admin', 'wg', 'secretary', 'committee'), 'บัญชีนี้ไม่มีสิทธิ์ดูคำขอทั้งหมด', 403);
+  const rows = all(`SELECT r.*,u.name requester,m.no m_no,m.fy m_fy,m.date m_date,(SELECT MAX(at) FROM logs l WHERE l.request_id=r.id) last_at
     FROM requests r JOIN users u ON u.id=r.requester_id LEFT JOIN meetings m ON m.id=r.meeting_id
-    WHERE r.requester_id=? OR (? AND r.status<>'draft') ORDER BY r.id DESC`, q.user.id, q.user.id, wide ? 1 : 0);
-  s.json(rows.map((r) => { const e = itemsOf(r.id); return { ...r, total: e.total, level: e.level, itemNames: e.items.map((i) => i.name), daysLeft: due(r) }; }));
+    WHERE CASE WHEN ? THEN r.status<>'draft' ELSE r.requester_id=? END ORDER BY r.id DESC`, wide ? 1 : 0, q.user.id);
+  const map = roundMap();
+  s.json(rows.map((r) => { const e = itemsOf(r.id); return { ...r, total: e.total, level: e.level, itemNames: e.items.map((i) => i.name), daysLeft: due(r), results: r.status === 'decided' ? [...new Set(e.items.map((i) => i.resolution).filter(Boolean))] : [], rounds: roundsOf(r.id, map) }; }));
 });
 app.get('/api/requests/:id', (q, s) => s.json(full(load(q.params.id, q.user), q.user)));
 
@@ -156,8 +169,7 @@ app.post('/api/requests/:id/submit', only('head'), (q, s) => {
 const EXT = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.docx': 'application/octet-stream', '.xlsx': 'application/octet-stream' };
 app.post('/api/requests/:id/files', express.raw({ type: () => true, limit: '20mb' }), (q, s) => {
   const r = load(q.params.id, q.user), kind = str(q.query.kind), name = str(q.query.name, 200).replace(/[\\/\r\n]/g, '_'), ext = extname(name).toLowerCase();
-  if (kind === 'signed') need(has(q.user, 'secretary') && r.status === 'sign', 'แนบเอกสารลงนามได้เฉพาะเลขานุการในขั้นรอลงนาม', 403);
-  else { need(REQ_FILES.includes(kind), 'ชนิดเอกสารไม่ถูกต้อง'); if (r.status === 'info') need(r.requester_id === q.user.id, 'เฉพาะผู้ขอ', 403); else mine(q); }
+  need(REQ_FILES.includes(kind), 'ชนิดเอกสารไม่ถูกต้อง'); if (r.status === 'info') need(r.requester_id === q.user.id, 'เฉพาะผู้ขอ', 403); else mine(q);
   need(!PICS[kind] || ['.jpg', '.jpeg', '.png'].includes(ext), `${PICS[kind]} ต้องเป็นไฟล์ JPG หรือ PNG`);
   need(EXT[ext], 'รองรับไฟล์ PDF, JPG, PNG, DOCX, XLSX'); need(Buffer.isBuffer(q.body) && q.body.length, 'ไฟล์ว่าง');
   const stored = randomUUID() + ext; writeFileSync(join(FILES_DIR, stored), q.body);
@@ -178,34 +190,19 @@ app.delete('/api/requests/:id/files/:fid', only('head'), (q, s) => {
   log(r.id, q.user, 'ลบไฟล์แนบ', f.name); s.json(full(load(r.id, q.user), q.user));
 });
 
-// มีค่าใช้จ่ายต้องให้ผู้อำนวยการอนุมัติก่อนจัดซื้อ
-const toBuy = (total) => total > 0 ? 'director' : 'procure';
-
 // ---- คณะทำงาน ----
 const inState = (q, ...st) => { const r = load(q.params.id, q.user); need(st.includes(r.status), 'สถานะคำขอเปลี่ยนไปแล้ว กรุณาเปิดหน้านี้ใหม่', 409); return r; };
-app.post('/api/requests/:id/review', only('wg'), (q, s) => {
-  const r = inState(q, 'wg'), c = str(q.body?.comment);
-  if (q.body?.decision === 'return') {
-    need(c, 'ต้องระบุเรื่องที่ให้แก้ไข');
-    tx(() => { run("UPDATE requests SET status='returned' WHERE id=?", r.id); log(r.id, q.user, 'คณะทำงานส่งกลับแก้ไข', c); });
-  } else tx(() => {
-    need(!get('SELECT 1 x FROM votes WHERE request_id=? AND round=? AND user_id=?', r.id, r.round, q.user.id), 'คุณให้ความเห็นชอบแล้ว', 409);
-    run('INSERT INTO votes VALUES(?,?,?,?,?)', r.id, r.round, q.user.id, c, now()); log(r.id, q.user, 'คณะทำงานเห็นชอบ', c);
-    if (get('SELECT COUNT(*) n FROM votes WHERE request_id=? AND round=?', r.id, r.round).n >= LIMITS.wgApprove) {
-      const { level: lv, total } = itemsOf(r.id);
-      run('UPDATE requests SET status=? WHERE id=?', lv === 'none' ? toBuy(total) : 'queue', r.id);
-      log(r.id, q.user, lv === 'none' ? 'ผ่านคณะทำงาน ไม่ต้องเข้ากรรมการ' : 'ผ่านคณะทำงาน รอเข้าวาระประชุม');
-    }
-  });
-  s.json(full(load(r.id, q.user), q.user));
-});
-app.post('/api/requests/:id/need', only('wg'), (q, s) => {
-  const r = inState(q, 'wg'), i = get('SELECT * FROM items WHERE id=? AND request_id=?', q.body?.item_id, r.id);
-  need(i && CATEGORIES[i.category].adjustable, 'รายการนี้ระเบียบกำหนดไว้แล้ว เปลี่ยนไม่ได้');
+// เลือกผล: direct จัดซื้อได้เลย, committee ผ่านคณะกรรมการ, return ส่งกลับผู้ขอ เปลี่ยนผลได้จนกว่าจะบรรจุวาระ
+app.post('/api/requests/:id/decide', only('wg'), (q, s) => {
+  const r = inState(q, 'wg', 'direct', 'queue'), c = str(q.body?.comment), to = q.body?.to;
+  need(['direct', 'committee', 'return'].includes(to), 'กรุณาเลือกผลการพิจารณา'); need(!roundsOf(r.id).length, 'เรื่องนี้เข้าประชุมแล้ว เปลี่ยนผลไม่ได้', 409);
+  need(to !== 'return' || c, 'ต้องระบุเรื่องที่ให้แก้ไข');
   tx(() => {
-    run('UPDATE items SET need_override=? WHERE id=?', q.body.need ? 1 : 0, i.id);
-    run('DELETE FROM votes WHERE request_id=? AND round=?', r.id, r.round);
-    log(r.id, q.user, q.body.need ? 'กำหนดให้เข้ากรรมการ' : 'กำหนดไม่ต้องเข้ากรรมการ', `${i.name} (เริ่มนับความเห็นชอบใหม่)`);
+    const set = (v) => run('UPDATE items SET need_override=? WHERE request_id=?', v, r.id);
+    set(null); const rule = itemsOf(r.id).level !== 'none';
+    if (to === 'direct') set(0); else if (to === 'committee' && !rule) set(1);
+    run('UPDATE requests SET status=? WHERE id=?', { direct: 'direct', committee: 'queue', return: 'returned' }[to], r.id);
+    log(r.id, q.user, { direct: 'คณะทำงาน: จัดซื้อได้เลย', committee: 'คณะทำงาน: ผ่านคณะกรรมการ', return: 'คณะทำงานส่งกลับแก้ไข' }[to], [c, to === 'direct' && rule && 'ตามระเบียบเรื่องนี้ต้องเข้าคณะกรรมการ'].filter(Boolean).join('\n'));
   });
   s.json(full(load(r.id, q.user), q.user));
 });
@@ -286,8 +283,7 @@ app.post('/api/meetings/:id/close', only('secretary'), (q, s) => {
       const wait = r.items.filter((i) => i.need && outcome(i) === 'info'), rest = r.items.filter((i) => !wait.includes(i)), n = rest.filter((i) => i.need);
       const note = (x) => [`ครั้งที่ ${m.no}/${m.fy}`, ...x.filter((i) => i.need).map((i) => `${i.name}: ${RES[i.resolution][0]}${i.approved_qty ? ` ${i.approved_qty} ${i.unit}` : ''}${i.resolution_note ? ` (${i.resolution_note})` : ''}`)].join('\n');
       if (wait.length && rest.length) { const c = splitOff(r, wait); log(c, q.user, 'ที่ประชุมลงมติ', note(wait)); log(r.id, q.user, 'แยกรายการที่รอข้อมูลเพิ่มเติม', get('SELECT req_no FROM requests WHERE id=?', c).req_no); }
-      const st = !rest.length ? 'info' : !rest.some((i) => !i.need || outcome(i) === 'go') ? 'rejected' : n.some((i) => i.resolution === 'revise') ? 'amend'
-        : n.some((i) => outcome(i) === 'go') ? 'sign' : toBuy(rest.reduce((s, i) => s + (i.need ? 0 : i.amount), 0));
+      const st = !rest.length ? 'info' : n.some((i) => i.resolution === 'revise') ? 'amend' : 'decided';
       run('UPDATE requests SET status=? WHERE id=?', st, r.id); log(r.id, q.user, 'ที่ประชุมลงมติ', note(rest.length ? rest : wait));
     }
   });
@@ -297,7 +293,7 @@ app.post('/api/meetings/:id/close', only('secretary'), (q, s) => {
 // ---- หลังมติ ----
 app.post('/api/requests/:id/amend', only('head'), (q, s) => {
   const r = inState(q, 'amend'), c = str(q.body?.comment); need(r.requester_id === q.user.id, 'เฉพาะผู้ขอ', 403); need(c, 'ต้องระบุว่าแก้ไขอะไรแล้ว');
-  tx(() => { run("UPDATE requests SET status='sign' WHERE id=?", r.id); log(r.id, q.user, 'แก้ไขตามมติแล้ว', c); }); s.json(full(load(r.id, q.user), q.user));
+  tx(() => { run("UPDATE requests SET status='decided' WHERE id=?", r.id); log(r.id, q.user, 'แก้ไขตามมติแล้ว', c); }); s.json(full(load(r.id, q.user), q.user));
 });
 app.post('/api/requests/:id/info', only('head'), (q, s) => {
   const r = inState(q, 'info'), c = str(q.body?.comment); need(r.requester_id === q.user.id, 'เฉพาะผู้ขอ', 403); need(c, 'ต้องระบุว่าส่งข้อมูลอะไรเพิ่ม');
@@ -307,25 +303,6 @@ app.post('/api/requests/:id/info', only('head'), (q, s) => {
   });
   s.json(full(load(r.id, q.user), q.user));
 });
-app.post('/api/requests/:id/advance', only('secretary'), (q, s) => {
-  const r = inState(q, 'sign', 'forward', 'director', 'procure', 'received', 'installed'), d = str(q.body?.date), note = str(q.body?.note);
-  let st, a;
-  if (r.status === 'sign') {
-    need(get("SELECT id FROM files WHERE request_id=? AND kind='signed'", r.id), 'ต้องแนบแบบรายงานที่ CIO หรือประธานลงนามแล้ว');
-    [st, a] = itemsOf(r.id).level === 'hospital' ? ['director', 'ลงนามแล้ว เสนอผู้อำนวยการ'] : ['forward', 'ลงนามแล้ว เสนอคณะกรรมการระดับถัดไป'];
-  } else if (r.status === 'forward') { need(note, 'ต้องระบุเลขที่หนังสือหรือมติของคณะกรรมการระดับถัดไป'); [st, a] = ['director', 'ระดับถัดไปเห็นชอบแล้ว เสนอผู้อำนวยการ']; }
-  else if (r.status === 'director' && q.body?.decision === 'reject') { need(note, 'ต้องระบุเหตุผลที่ไม่อนุมัติ'); [st, a] = ['rejected', 'ผู้อำนวยการไม่อนุมัติ']; }
-  else if (r.status === 'director') {
-    need(note, 'ต้องระบุเลขที่อนุมัติ (บ.)'); need(isDate(d) && d <= today(), 'กรุณาใส่วันที่อนุมัติ และต้องไม่เกินวันนี้');
-    run('UPDATE requests SET dir_no=?,dir_date=? WHERE id=?', str(note, 50), d, r.id); [st, a] = ['procure', 'ผู้อำนวยการอนุมัติ ส่งพัสดุ'];
-  }
-  else if (r.status === 'procure') { need(isDate(d) && d <= today(), 'กรุณาใส่วันที่ตรวจรับ และต้องไม่เกินวันนี้'); [st, a] = ['received', 'ตรวจรับแล้ว']; }
-  else if (r.status === 'received') [st, a] = ['installed', 'ติดตั้งแล้ว'];
-  else [st, a] = ['done', 'รายงานผลให้กระทรวงแล้ว'];
-  tx(() => { run('UPDATE requests SET status=?,received_on=COALESCE(?,received_on) WHERE id=?', st, r.status === 'procure' ? d : null, r.id); log(r.id, q.user, a, note || (r.status === 'procure' ? d : '')); });
-  s.json(full(load(r.id, q.user), q.user));
-});
-
 // ---- ผู้ใช้ ----
 const mask = (c) => `${c[0]}-xxxx-xxxxx-${c.slice(10, 12)}-${c[12]}`;
 const userList = () => all('SELECT * FROM users ORDER BY id').map((u) => ({ ...pub(u), cid: mask(u.cid), demo: u.cid[0] === '0' }));
