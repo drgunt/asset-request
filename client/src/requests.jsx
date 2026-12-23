@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import garuda from './garuda.png';
 import { docName, titleOf, routeOf, CLOSED, api, useApp, useAct, baht, thDate, thTime, STATUS, LEVEL, MATCH, resolText, ACQ, FILEKIND, Tag, Field } from './lib.jsx';
 
 export function RequestList() {
@@ -74,22 +75,23 @@ const Files = ({ files, onDel, canDel = () => true }) => files.length ? <ul clas
 
 // พิมพ์: cover = ใบปะหน้า, list = ใบสรุปรายการ, both = ทั้งสองใบ (เลือกด้วย CSS ใน style.css)
 const printAs = (mode) => { document.documentElement.dataset.print = mode; print(); };
+const T = (s) => String(s ?? '').replace(/\d/g, (d) => '๐๑๒๓๔๕๖๗๘๙'[d]); // ใบปะหน้าใช้เลขไทยทั้งใบ
 function Cover({ r }) {
   const HOSP = 'โรงพยาบาลพุทธชินราช พิษณุโลก', d = r.doc_date || r.submitted_at || new Date().toISOString();
   const date = new Date(d.length === 10 ? d + 'T00:00' : d).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' });
-  return <article className="cover"><h1>บันทึกข้อความ</h1>
-    <p className="row"><b>ส่วนราชการ</b><span>{r.dept} {HOSP} โทร. {r.phone || '-'}</span></p>
-    <p className="row"><b>ที่</b><span>{r.doc_no}</span><b>วันที่</b><span>{date}</span></p>
-    <p className="row"><b>เรื่อง</b><span>{r.title || 'ขออนุมัติจัดหาครุภัณฑ์คอมพิวเตอร์และอุปกรณ์'}</span></p>
+  return <article className="cover"><img src={garuda} alt="ตราครุฑ" /><h1>บันทึกข้อความ</h1>
+    <p className="row"><b>ส่วนราชการ</b><span>{T(r.dept)} {HOSP} โทร. {T(r.phone || '-')}</span></p>
+    <p className="row"><b>ที่</b><span>{T(r.doc_no)}</span><b>วันที่</b><span>{T(date)}</span></p>
+    <p className="row"><b>เรื่อง</b><span>{T(r.title || 'ขออนุมัติจัดหาครุภัณฑ์คอมพิวเตอร์และอุปกรณ์')}</span></p>
     <p className="to"><b>เรียน</b> ผู้อำนวยการ{HOSP}</p>
-    <p className="para">ด้วย {r.dept} {HOSP} มีความประสงค์ขออนุมัติจัดหารายการดังต่อไปนี้ เพื่อใช้งาน ณ {r.location || '-'}</p>
-    <ol>{r.items.map((i) => <li key={i.id}>{i.name} จำนวน {i.qty} {i.unit}{i.acquire === 'replace' && ` (ทดแทนของเดิม เลขครุภัณฑ์ ${i.old_asset_no || '-'})`}</li>)}</ol>
-    {r.total > 0 && <p className="para">รวมเป็นเงินประมาณ {baht(r.total)} บาท{r.budget && ` จาก${r.budget}`}</p>}
-    <p className="para pre">เหตุผลความจำเป็น {r.reason || '-'}</p>
+    <p className="para">ด้วย {T(r.dept)} {HOSP} มีความประสงค์ขออนุมัติจัดหารายการดังต่อไปนี้ เพื่อใช้งาน ณ {T(r.location || '-')}</p>
+    <ol>{r.items.map((i) => <li key={i.id}>{T(`${i.name} จำนวน ${i.qty} ${i.unit}`)}{i.acquire === 'replace' && T(` (ทดแทนของเดิม เลขครุภัณฑ์ ${i.old_asset_no || '-'})`)}</li>)}</ol>
+    {r.total > 0 && <p className="para">รวมเป็นเงินประมาณ {T(baht(r.total))} บาท{r.budget && T(` จาก${r.budget}`)}</p>}
+    <p className="para pre">เหตุผลความจำเป็น {T(r.reason || '-')}</p>
     <p className="para">จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ</p>
-    <div className="by">ลงชื่อ ........................................<br />({r.requester})<br />{r.requester_position}<br />{r.dept}</div>
+    <div className="by">ลงชื่อ ........................................<br />({r.requester})<br />{T(r.requester_position)}<br />{T(r.dept)}</div>
     <div className="order"><b>คำสั่งผู้อำนวยการ</b><br />☐ อนุมัติ &nbsp; ☐ ไม่อนุมัติ ........................................<br /><br />ลงชื่อ ........................................<br />(........................................)<br />วันที่ ....................</div>
-    <p className="refno">คำขอ {r.req_no}</p></article>;
+    <p className="refno">คำขอ {T(r.req_no)}</p></article>;
 }
 
 // staff = เปิดจากหน้าคณะทำงาน จึงเลือกผลได้ ถ้าเปิดจากหน้าคำขอ ดูได้อย่างเดียว ยกเว้นงานของผู้ขอเอง
@@ -106,7 +108,7 @@ export function RequestView({ id, staff }) {
   else if (staff && has('wg') && never && ['wg', 'direct', 'queue'].includes(r.status)) {
     const send = (to, ask) => (!ask || confirm(ask)) && post('decide', { to, comment: c }), rule = r.ruleLevel !== 'none';
     box = <>{r.status === 'wg' ? <><h2>เลือกผลการพิจารณา</h2><p>ตามระเบียบ: {rule ? `ต้องเข้าคณะกรรมการ (${LEVEL[r.ruleLevel]})` : 'ไม่ต้องเข้าคณะกรรมการ'}</p></> : <><h2>เลือกแล้ว: {routeOf(r)[0]}</h2><p className="muted">เปลี่ยนได้จนกว่าจะบรรจุเข้าวาระประชุม</p></>}{comment('ความเห็น (ต้องใส่เมื่อส่งกลับ)')}<div className="btns">
-      {r.status !== 'direct' && <button className={rule ? '' : 'primary'} disabled={busy} onClick={() => send('direct', rule && 'ตามระเบียบเรื่องนี้ต้องเข้าคณะกรรมการ ยืนยันให้จัดซื้อได้เลยใช่หรือไม่')}>จัดซื้อได้เลย</button>}
+      {r.status !== 'direct' && <button className={rule ? '' : 'primary'} disabled={busy} onClick={() => send('direct', rule && 'ตามระเบียบเรื่องนี้ต้องเข้าคณะกรรมการ ยืนยันว่าไม่ต้องผ่านคณะกรรมการใช่หรือไม่')}>ไม่ต้องผ่านคณะกรรมการ</button>}
       {r.status !== 'queue' && <button className={rule || r.status === 'direct' ? 'primary' : ''} disabled={busy} onClick={() => send('committee')}>ผ่านคณะกรรมการ</button>}
       <button disabled={busy} onClick={() => send('return')}>ส่งกลับผู้ขอ</button>{r.status === 'queue' && has('secretary') && <a className="btn" href="#/meetings">เลือกรอบประชุม</a>}</div></>;
   }

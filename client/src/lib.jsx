@@ -12,7 +12,7 @@ export const thDate = (s) => s ? new Date(s.length === 10 ? s + 'T00:00' : s).to
 export const thTime = (s) => new Date(s).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 export const STATUS = {
   draft: ['ฉบับร่าง', 'gray'], returned: ['ส่งกลับแก้ไข', 'red'], wg: ['รอคณะทำงาน', 'amber'], queue: ['รอเข้ารอบประชุม', 'amber'], agenda: ['อยู่ในวาระประชุม', 'blue'],
-  info: ['รอข้อมูลเพิ่มเติม', 'red'], amend: ['รอแก้ไขตามมติ', 'red'], direct: ['จัดซื้อได้เลย', 'green'], decided: ['มีมติแล้ว', 'green'] };
+  info: ['รอข้อมูลเพิ่มเติม', 'red'], amend: ['รอแก้ไขตามมติ', 'red'], direct: ['ไม่ต้องผ่านคณะกรรมการ', 'green'], decided: ['มีมติแล้ว', 'green'] };
 export const LEVEL = { none: 'ไม่ต้องเข้ากรรมการ', hospital: 'กรรมการ รพ. พิจารณาได้', province: 'เกินอำนาจ รพ. ต้องเสนอ สสจ.', region: 'เกินอำนาจ รพ. ต้องเสนอเขตสุขภาพ', ministry: 'เกินอำนาจ รพ. ต้องเสนอกระทรวง สธ.', mdes: 'เกิน 200 ล้าน ต้องเสนอกระทรวงดิจิทัลฯ' };
 export const MATCH = { match: ['ตรงเกณฑ์', 'green'], nomatch: ['ไม่ตรงเกณฑ์', 'red'], none: ['ไม่มีในเกณฑ์', 'amber'], na: ['-', ''] };
 export const RESOL = { approve: 'เห็นชอบในหลักการ', revise: 'เห็นชอบในหลักการและขอให้แก้ไข', reject: 'ไม่เห็นชอบในหลักการ', info: 'รอข้อมูลเพิ่มเติม', other_go: 'อื่นๆ (ดำเนินการต่อ)', other_end: 'อื่นๆ (จบเรื่อง)' };
@@ -23,7 +23,7 @@ export const FILEKIND = { letter: 'หนังสือภายใน', quote:
 export const docName = (r) => r.doc_no || r.req_no;
 export const titleOf = (r) => r.title || (r.itemNames || r.items.map((i) => i.name)).filter(Boolean).join(', ') || 'คำขอ';
 // คำแนะนำตามระเบียบก่อนคณะทำงานเลือก หลังเลือกแล้วคือผลที่เลือก
-export const routeOf = (r) => r.level === 'none' ? ['จัดซื้อได้เลย', 'green'] : ['ผ่านคณะกรรมการ', 'blue'];
+export const routeOf = (r) => r.level === 'none' ? ['ไม่ต้องผ่านคณะกรรมการ', 'green'] : ['ผ่านคณะกรรมการ', 'blue'];
 export const roundText = (r) => r.rounds.map((m) => `${m.no}/${m.fy}`).join(', ');
 export const CLOSED = ['draft', 'direct', 'decided'];
 export const ROLE = { head: 'หัวหน้างาน (ผู้ขอ)', wg: 'คณะทำงาน', secretary: 'เลขานุการ', committee: 'กรรมการ', admin: 'ผู้ดูแลระบบ' };

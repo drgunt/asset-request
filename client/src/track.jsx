@@ -4,7 +4,7 @@ import { api, useApp, useAct, thDate, STATUS, RESOL, Tag, Field, docName, titleO
 const GROUPS = [
   ['all', 'ทั้งหมด', () => true],
   ['wg', 'รอคณะทำงาน', (r) => r.status === 'wg'],
-  ['direct', 'จัดซื้อได้เลย', (r) => r.status === 'direct'],
+  ['direct', 'ไม่ต้องผ่านคณะกรรมการ', (r) => r.status === 'direct'],
   ['queue', 'รอเข้ารอบประชุม', (r) => r.status === 'queue'],
   ['agenda', 'อยู่ในรอบประชุม', (r) => r.status === 'agenda'],
   ['back', 'รอผู้ขอ', (r) => ['returned', 'info', 'amend'].includes(r.status)],

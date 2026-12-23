@@ -192,7 +192,7 @@ app.delete('/api/requests/:id/files/:fid', only('head'), (q, s) => {
 
 // ---- คณะทำงาน ----
 const inState = (q, ...st) => { const r = load(q.params.id, q.user); need(st.includes(r.status), 'สถานะคำขอเปลี่ยนไปแล้ว กรุณาเปิดหน้านี้ใหม่', 409); return r; };
-// เลือกผล: direct จัดซื้อได้เลย, committee ผ่านคณะกรรมการ, return ส่งกลับผู้ขอ เปลี่ยนผลได้จนกว่าจะบรรจุวาระ
+// เลือกผล: direct ไม่ต้องผ่านคณะกรรมการ, committee ผ่านคณะกรรมการ, return ส่งกลับผู้ขอ เปลี่ยนผลได้จนกว่าจะบรรจุวาระ
 app.post('/api/requests/:id/decide', only('wg'), (q, s) => {
   const r = inState(q, 'wg', 'direct', 'queue'), c = str(q.body?.comment), to = q.body?.to;
   need(['direct', 'committee', 'return'].includes(to), 'กรุณาเลือกผลการพิจารณา'); need(!roundsOf(r.id).length, 'เรื่องนี้เข้าประชุมแล้ว เปลี่ยนผลไม่ได้', 409);
@@ -202,7 +202,7 @@ app.post('/api/requests/:id/decide', only('wg'), (q, s) => {
     set(null); const rule = itemsOf(r.id).level !== 'none';
     if (to === 'direct') set(0); else if (to === 'committee' && !rule) set(1);
     run('UPDATE requests SET status=? WHERE id=?', { direct: 'direct', committee: 'queue', return: 'returned' }[to], r.id);
-    log(r.id, q.user, { direct: 'คณะทำงาน: จัดซื้อได้เลย', committee: 'คณะทำงาน: ผ่านคณะกรรมการ', return: 'คณะทำงานส่งกลับแก้ไข' }[to], [c, to === 'direct' && rule && 'ตามระเบียบเรื่องนี้ต้องเข้าคณะกรรมการ'].filter(Boolean).join('\n'));
+    log(r.id, q.user, { direct: 'คณะทำงาน: ไม่ต้องผ่านคณะกรรมการ', committee: 'คณะทำงาน: ผ่านคณะกรรมการ', return: 'คณะทำงานส่งกลับแก้ไข' }[to], [c, to === 'direct' && rule && 'ตามระเบียบเรื่องนี้ต้องเข้าคณะกรรมการ'].filter(Boolean).join('\n'));
   });
   s.json(full(load(r.id, q.user), q.user));
 });
