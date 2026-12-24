@@ -324,7 +324,7 @@ app.post('/api/requests/:id/info', only('head'), (q, s) => {
   });
   s.json(full(load(r.id, q.user), q.user));
 });
-// ---- หนังสืออ้างอิง: ผู้ดูแลระบบเพิ่มและลบ ทุกคนที่เข้าระบบอ่านได้ ----
+// ---- หนังสืออ้างอิงและประกาศ: ผู้ดูแลระบบเพิ่มและลบ ทุกคนที่เข้าระบบอ่านได้ ----
 const REF_KINDS = ['notice', 'doc', 'image'];
 const refList = () => all('SELECT id,kind,title,name,size,at FROM refs ORDER BY id DESC');
 const refOf = (id) => { const f = get('SELECT * FROM refs WHERE id=?', id); need(f, 'ไม่พบเอกสาร', 404); return f; };

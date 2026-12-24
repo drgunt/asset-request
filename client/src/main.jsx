@@ -30,7 +30,7 @@ function App() {
   if (!user) return <Login onLogin={(u) => { location.hash = '#/'; setUser(u); }} />;
   if (!ref) return null;
   const staff = ['admin', 'wg', 'secretary', 'committee'], has = (...r) => r.some((x) => user.roles.includes(x)), [a, b, c] = path;
-  const nav = [['', 'คำขอ', has('head')], ['wg', 'คณะทำงาน', has(...staff)], ['meetings', 'การประชุม', has(...staff)], ['refs', 'หนังสืออ้างอิง', true], ['users', 'ผู้ใช้และคณะทำงาน', has('admin')]].filter((n) => n[2]);
+  const nav = [['', 'คำขอ', has('head')], ['wg', 'คณะทำงาน', has(...staff)], ['meetings', 'การประชุม', has(...staff)], ['refs', 'หนังสืออ้างอิงและประกาศ', true], ['users', 'ผู้ใช้และคณะทำงาน', has('admin')]].filter((n) => n[2]);
   const page = a === 'new' ? <RequestForm /> : a === 'r' && c === 'edit' ? <RequestForm key={b} id={b} /> : a === 'r' ? <RequestView key={b} id={b} />
     : a === 'w' && has(...staff) ? <RequestView key={'w' + b} id={b} staff /> : (a === 'wg' || (!a && !has('head'))) && has(...staff) ? <Track /> : a === 'meetings' ? <MeetingList /> : a === 'm' ? <MeetingView key={b} id={b} /> : a === 'refs' || a === 'standards' ? <Refs tab={a === 'standards' ? a : b} /> : a === 'users' && has('admin') ? <Users /> : <RequestList />;
   const cur = { r: '', new: '', m: 'meetings', w: 'wg', standards: 'refs' }[a] ?? (a || has('head') ? a : 'wg');

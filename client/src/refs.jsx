@@ -20,7 +20,7 @@ export function Refs({ tab = '' }) {
   const { has, go } = useApp(), [rows, setRows] = useState(null), { act, busy, Err } = useAct(), admin = has('admin');
   useEffect(() => { act(async () => setRows(await api('GET', '/refs'))); }, []);
   const list = (rows || []).filter((r) => !tab || r.kind === tab), n = (k) => rows ? rows.filter((r) => !k || r.kind === k).length : '';
-  return <><div className="head"><h1>หนังสืออ้างอิง</h1></div>
+  return <><div className="head"><h1>หนังสืออ้างอิงและประกาศ</h1></div>
     <div className="tabs groups">{[['', 'ทั้งหมด'], ...Object.entries(KIND).map(([k, [l]]) => [k, l]), ['standards', 'ราคากลาง']].map(([k, l]) => <button key={k} aria-pressed={tab === k} onClick={() => go(k ? 'refs/' + k : 'refs')}>{l} {k !== 'standards' && n(k)}</button>)}</div>
     {tab === 'standards' ? <Standards /> : <>{admin && <Add onDone={setRows} />}{Err}
       {rows && !list.length ? <p className="empty">ยังไม่มีเอกสาร</p> : <div className="scroll"><table><thead><tr><th>ชื่อ</th><th>ประเภท</th><th>วันที่ลง</th>{admin && <th></th>}</tr></thead><tbody>{list.map((r) => <tr key={r.id}>
