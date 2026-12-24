@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { evaluate, matchStd, itemProblems, fiscalYear } from '../server/rules.js';
 
+import { kindOf, groupKinds, matchRequest, MIXED } from '../client/src/kinds.js';
+
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'asset-request-'));
 delete process.env.OWNER_CID;
 let srv, base;
@@ -40,6 +42,22 @@ test('กฎ: เส้นทางและวงเงิน', () => {
   const rep = (y) => itemProblems({ category: 'hw', name: 'x', qty: 1, price: 1, spec_level: 'equal', acquire: 'replace', old_asset_no: '1', old_year: y }, { price: 9 }, 2569, true);
   assert.equal(rep(2562).length, 0); assert.equal(rep(2563).length, 1);
   assert.equal(fiscalYear('2026-09-30'), 2569); assert.equal(fiscalYear('2026-10-01'), 2570);
+});
+
+test('จัดประเภทและรวมจำนวน', () => {
+  const k = (name, category = 'hw') => kindOf({ name, category });
+  assert.deepEqual(['เครื่องคอมพิวเตอร์ สำหรับงานสำนักงาน (จอแสดงภาพ)', 'เครื่องคอมพิวเตอร์โน้ตบุ๊ก', 'เครื่องพิมพ์สำหรับคอมพิวเตอร์', 'เครื่องสำรองไฟฟ้า', 'เครื่องคอมพิวเตอร์แม่ข่าย', 'ตู้ kiosk', 'ตู้สำหรับจัดเก็บเครื่องคอมพิวเตอร์', 'ชุดโปรแกรมระบบปฏิบัติการสำหรับเครื่องคอมพิวเตอร์', 'จอแสดงภาพขนาด 23 นิ้ว'].map((x) => k(x)), ['คอมพิวเตอร์', 'โน้ตบุ๊ก', 'เครื่องพิมพ์', 'เครื่องสำรองไฟฟ้า', 'เครื่องแม่ข่าย', 'อื่นๆ', 'อื่นๆ', 'ซอฟต์แวร์ / ระบบงาน', 'จอภาพ']);
+  assert.equal(k('คอมพิวเตอร์ + จอภาพ'), MIXED); assert.equal(k('หมึกเครื่องพิมพ์', 'material'), 'วัสดุ');
+  const i = (o) => ({ name: 'คอมพิวเตอร์', category: 'hw', unit: 'เครื่อง', need: true, ...o });
+  const [g] = groupKinds([{ id: 1, items: [i({ qty: 10, resolution: 'approve', approved_qty: 5 }), i({ qty: 1, need: false })] }, { id: 2, items: [i({ qty: 2, resolution: 'reject' }), i({ qty: 0 })] }]);
+  assert.equal(g.requests, 2); assert.equal(g.asked, '12 เครื่อง, ไม่ระบุจำนวน 1 รายการ'); assert.equal(g.approved, '5 เครื่อง');
+});
+
+test('ค้นหาและกรองเรื่องในวาระ', () => {
+  const r = { doc_no: '100/123', req_no: 'AR2570-0001', dept: 'กลุ่มงานอายุรกรรม', plan: 'out', doc_date: '2026-10-05' }, m = (f, x) => matchRequest({ ...r, ...x }, { q: '', plan: '', from: '', to: '', ...f });
+  for (const f of [{}, { q: '100/1' }, { q: '๑๐๐/๑๒๓' }, { q: ' อายุรกรรม  100 ' }, { q: 'ar2570-0001' }, { plan: 'out' }, { from: '2026-10-05', to: '2026-10-05' }]) assert.ok(m(f), JSON.stringify(f));
+  for (const f of [{ q: 'ศัลยกรรม' }, { plan: 'in' }, { plan: 'none' }, { from: '2026-10-06' }, { to: '2026-10-04' }]) assert.ok(!m(f), JSON.stringify(f));
+  assert.ok(!m({ from: '2026-01-01' }, { doc_date: '' })); assert.ok(m({ q: '0001' }, { doc_no: '' })); assert.ok(m({ plan: 'none' }, { plan: '' }));
 });
 
 test('flow เต็ม: หนังสือ 1 เลข หลายรายการ ลงมติแยกรายการ', async () => {
